@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "advisory": true,
+  "action": "login",
+  "decision": "challenge",
+  "reasons": ["login_unsubstantiated"],
+  "claimed": {"device": "phone", "browser": "Safari"},
+  "unknown": ["webdriver", "agent", "harness"],
+  "substantiated": {}
+}

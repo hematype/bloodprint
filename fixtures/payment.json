@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "action": "payment",
+  "amount_minor": 75000,
+  "currency": "USD",
+  "claimed_limit_minor": 50000,
+  "device": "server",
+  "agent": "purchasing-agent",
+  "harness": "build-runner"
+}

@@ -1,0 +1,13 @@
+namespace bpwasm
+
+test "the host receives a complete report or no bytes" {
+    let request = std.bytes.of_str(r#"{"version":1,"action":"login"}"#)
+    let out = Vec.filled<u8>(4096, 0)
+    let n = assess(request, mut out)
+    assert n > 0
+    assert std.text.from_utf8(out.slice(0, n.to_u64()))?.contains("login_unsubstantiated")
+    let small = Vec.filled<u8>(n.to_u64() - 1, 42)
+    assert assess(request, mut small) == 0
+    assert small[0] == 42
+    assert assess([255], mut out) == 0
+}

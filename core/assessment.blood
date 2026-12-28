@@ -1,0 +1,147 @@
+namespace bloodprint
+
+/// A payment ceiling from the host's independent verifier, in Unix seconds.
+/// The host must check the principal, delegation, payee and request binding first.
+/// There is deliberately no JSON decoder for this type.
+pub struct VerifiedLimit {
+    pub currency: str
+    pub limit_minor: u64
+    pub expires_at: u64
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct Request {
+    version: u64
+    action: str
+    amount_minor: Option<u64>
+    currency: Option<str>
+    claimed_limit_minor: Option<u64>
+    device: Option<str>
+    browser: Option<str>
+    webdriver: Option<bool>
+    agent: Option<str>
+    harness: Option<str>
+}
+
+@derive(std.Json)
+priv struct Claims {
+    @std.Json(omit_empty) device: Option<str>
+    @std.Json(omit_empty) browser: Option<str>
+    @std.Json(omit_empty) webdriver: Option<bool>
+    @std.Json(omit_empty) agent: Option<str>
+    @std.Json(omit_empty) harness: Option<str>
+    @std.Json(omit_empty) limit_minor: Option<u64>
+}
+
+@derive(Copy, std.Json)
+priv struct Substantiated {
+    @std.Json(omit_empty) limit_minor: Option<u64>
+}
+
+@derive(std.Json)
+priv struct Report {
+    version: u64 = 1
+    advisory: bool = true
+    action: str
+    @std.Json(omit_empty) amount_minor: Option<u64>
+    @std.Json(omit_empty) currency: Option<str>
+    decision: str
+    reasons: Vec<str>
+    claimed: Claims
+    unknown: Vec<str>
+    substantiated: Substantiated
+}
+
+priv const MAX_MINOR: u64 = 9007199254740991
+
+priv fn valid_label(label: Option<str>) -> bool {
+    let .Some(s) = label else { return true }
+    if s.is_empty() || s.len() > 32 { return false }
+    for c in s.chars() {
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+            || c == '-' || c == '_' || c == '.') { return false }
+    }
+    true
+}
+
+priv fn valid_payment(request: Request) -> bool {
+    let .Some(amount) = request.amount_minor else { return false }
+    let .Some(currency) = request.currency else { return false }
+    if amount == 0 || amount > MAX_MINOR || currency.len() != 3 { return false }
+    for c in currency.chars() {
+        if c < 'A' || c > 'Z' { return false }
+    }
+    if request.claimed_limit_minor is .Some(limit) && limit > MAX_MINOR { return false }
+    true
+}
+
+/// Assess one untrusted JSON request. None means reject the input.
+/// Every report is advisory, including reports with no known client details.
+pub fn assess(input: str) -> Option<str> {
+    explain(input, .None, 0)
+}
+
+/// Compare a payment to a separately verified ceiling. The trusted host
+/// supplies its own current Unix time. Even a match still requires approval.
+pub fn assess_with_limit(input: str, limit: VerifiedLimit, now: u64) -> Option<str> {
+    explain(input, .Some(limit.clone()), now)
+}
+
+priv fn explain(input: str, verified: Option<VerifiedLimit>, now: u64) -> Option<str> {
+    if input.len() > 4096 { return .None }
+    let r: Request = std.json.decode(input) catch { std.json.Bad { .. } => return .None }
+    if r.version != 1 || !valid_label(r.device) || !valid_label(r.browser)
+        || !valid_label(r.agent) || !valid_label(r.harness) { return .None }
+
+    let reasons: Vec<str> = []
+    let unknown: Vec<str> = []
+    if r.device.is_none() { unknown.push("device") }
+    if r.browser.is_none() { unknown.push("browser") }
+    if r.webdriver.is_none() { unknown.push("webdriver") }
+    if r.agent.is_none() { unknown.push("agent") }
+    if r.harness.is_none() { unknown.push("harness") }
+
+    let ceiling: Option<u64> = .None
+    let decision = match r.action {
+        "login" => {
+            if r.amount_minor.is_some() || r.currency.is_some()
+                || r.claimed_limit_minor.is_some() || verified.is_some() { return .None }
+            reasons.push("login_unsubstantiated")
+            "challenge"
+        }
+        "payment" => {
+            if !valid_payment(r) { return .None }
+            let amount = r.amount_minor ?? 0
+            if r.claimed_limit_minor is .Some(limit) && amount > limit {
+                reasons.push("claimed_limit_exceeded")
+            }
+            if verified is .Some(fact) {
+                if fact.limit_minor > MAX_MINOR || now == 0 { return .None }
+                if now >= fact.expires_at { reasons.push("limit_expired") }
+                else if r.currency != .Some(fact.currency.clone()) { reasons.push("currency_mismatch") }
+                else {
+                    ceiling = .Some(fact.limit_minor)
+                    reasons.push(if amount > fact.limit_minor { "verified_limit_exceeded" } else { "within_verified_limit" })
+                }
+            }
+            if ceiling.is_none() {
+                reasons.push("limit_unsubstantiated")
+                unknown.push("verified_limit_minor")
+            }
+            "require_approval"
+        }
+        _ => return .None
+    }
+    if r.webdriver is .Some(true) { reasons.push("webdriver_declared") }
+    if r.agent.is_some() || r.harness.is_some() { reasons.push("agent_context_declared") }
+    .Some(std.json.encode(Report {
+        action: r.action, amount_minor: r.amount_minor, currency: r.currency,
+        decision, reasons, unknown,
+        claimed: Claims {
+            device: r.device, browser: r.browser, webdriver: r.webdriver,
+            agent: r.agent, harness: r.harness, limit_minor: r.claimed_limit_minor,
+        },
+        substantiated: Substantiated { limit_minor: ceiling },
+    }))
+}
