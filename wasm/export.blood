@@ -1,0 +1,13 @@
+namespace bpwasm
+
+/// Write a complete UTF-8 report to a disjoint caller-owned output slice.
+/// Zero means invalid input or insufficient space. Never use stale output.
+@export("bloodprint_assess_v1")
+pub fn assess(input: [u8], mut output: [u8]) -> u32 {
+    if input.len() > 4096 { return 0 }
+    let text = std.text.from_utf8_slice(input) catch { std.Malformed { .. } => return 0 }
+    let .Some(report) = bloodprint.assess(text) else { return 0 }
+    if report.len() > output.len() { return 0 }
+    for i in 0..report.len() { output[i] = report.byte(i) }
+    report.len().to_u32()
+}

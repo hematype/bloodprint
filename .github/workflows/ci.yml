@@ -1,0 +1,40 @@
+name: Bloodprint
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Blood 0.0.26 and the Wasm linker
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 --max-time 120 -o blood.tar.gz \
+            https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz
+          echo "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6  blood.tar.gz" | sha256sum -c -
+          mkdir toolchain
+          tar -xzf blood.tar.gz -C toolchain
+          echo "$RUNNER_TEMP/toolchain" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18
+          echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
+      - name: Check the library, CLI and Wasm export
+        run: |
+          blood --version
+          blood check
+          blood lint
+          blood test --timeout 15
+          mkdir -p build
+          blood build bpcli.main -o build/bloodprint
+          python3 tests/conformance.py
+          blood build bpwasm --target wasm32-unknown-unknown --emit cdylib -o build/bloodprint.wasm

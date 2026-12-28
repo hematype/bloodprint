@@ -1,0 +1,63 @@
+namespace bpcli
+
+@derive(std.Json)
+priv struct Observation {
+    version: u8
+    observed: Observed
+    claimed: Claimed
+    unknown: Vec<str>
+}
+
+/// Facts this process read for itself.
+@derive(std.Json)
+priv struct Observed {
+    os: str
+    @std.Json(omit_empty)
+    arch: Option<str>
+    terminal: Terminal
+}
+
+/// Whether each of this process's own standard streams is a terminal.
+@derive(Copy, std.Json)
+priv struct Terminal { stdin: bool, stdout: bool, stderr: bool }
+
+/// `observe` takes no input, so nobody has claimed anything to it.
+@derive(Copy, std.Json)
+priv struct Claimed {}
+
+/// One line of JSON without its newline. Unknown facts are named, never guessed.
+priv fn observation(arch: Option<std.os.CpuArch>) -> str needs { std.sys.Stdio } {
+    let unknown: Vec<str> = []
+    if arch.is_none() { unknown.push("arch") }
+    for fact in ["browser", "agent", "harness"] { unknown.push(fact.clone()) }
+    std.json.encode(Observation {
+        version: 1
+        observed: Observed {
+            os: os_name(std.os.target())
+            arch: arch.map { move a => arch_name(a) }
+            terminal: Terminal {
+                stdin: std.sys.Stdio.is_tty(0)
+                stdout: std.sys.Stdio.is_tty(1)
+                stderr: std.sys.Stdio.is_tty(2)
+            }
+        }
+        claimed: Claimed {}
+        unknown
+    })
+}
+
+priv fn os_name(os: std.os.Os) -> str {
+    match os {
+        .Linux => "linux"
+        .MacOs => "macos"
+        .Windows => "windows"
+        .Wasm => "wasm"
+    }
+}
+
+priv fn arch_name(arch: std.os.CpuArch) -> str {
+    match arch {
+        .X86_64 => "x86_64"
+        .Aarch64 => "aarch64"
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "action": "login",
+  "device": "phone",
+  "browser": "Safari"
+}

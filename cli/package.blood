@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+Package {
+    name: "bpcli"
+    entry: "bpcli.main"
+    // `.Env` is for command-line arguments only; no environment variable is read.
+    caps: [.Env, .Stdio]
+    deps: [Dep { name: "bloodprint", caps: [] }]
+}

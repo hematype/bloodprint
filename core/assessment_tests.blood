@@ -1,0 +1,67 @@
+namespace bloodprint
+
+test "a claimed payment limit explains an approval requirement" {
+    let result = assess(r#"{"version":1,"action":"payment","amount_minor":75000,"currency":"USD","claimed_limit_minor":50000}"#) ?? ""
+    assert result.contains("claimed_limit_exceeded")
+    assert result.contains("require_approval")
+}
+
+test "a browser name cannot authenticate a login" {
+    let result = assess(r#"{"version":1,"action":"login","browser":"Safari"}"#) ?? ""
+    assert result.contains("challenge")
+    assert result.contains("login_unsubstantiated")
+}
+
+test "untrusted evidence cannot cross the verifier boundary" {
+    for body in [
+        r#"{"version":1,"action":"login","verified":true}"#,
+        r#"{"version":1,"action":"login","substantiated":{"login":true}}"#,
+        r#"{"version":1,"action":"login","\u0061ction":"payment"}"#,
+        r#"{"version":1,"action":"login","browser":"Safari\nforged"}"#,
+        r#"{"version":1,"action":"login","amount_minor":1}"#,
+        r#"{"version":1,"action":"payment","currency":"USD","amount_minor":0}"#,
+        r#"{"version":1,"action":"payment","amount_minor":42}"#,
+        r#"{"version":1,"action":"payment","currency":"USD","amount_minor":9007199254740992}"#,
+        r#"{"version":2,"action":"login"}"#,
+        r#"{"version":1,"action":"unlock"}"#,
+    ] {
+        assert assess(body).is_none()
+    }
+}
+
+test "only an unexpired external limit in the request currency supports a comparison" {
+    let body = r#"{"version":1,"action":"payment","currency":"USD","amount_minor":75000,"claimed_limit_minor":99999}"#
+    let verified = VerifiedLimit { currency: "USD", limit_minor: 50000, expires_at: 100 }
+    let report = assess_with_limit(body, verified, 99) ?? ""
+    assert report.contains("verified_limit_exceeded")
+    assert report.contains("require_approval")
+    let expired = assess_with_limit(body, verified, 100) ?? ""
+    assert expired.contains("limit_expired")
+    assert !expired.contains("50000")
+    let other = VerifiedLimit { currency: "CAD", limit_minor: 50000, expires_at: 100 }
+    let mismatch = assess_with_limit(body, other, 99) ?? ""
+    assert mismatch.contains("currency_mismatch")
+    assert !mismatch.contains("50000")
+    assert assess_with_limit(r#"{"version":1,"action":"login"}"#, verified, 99).is_none()
+}
+
+test "even an exact match with a verified ceiling is advisory" {
+    let body = r#"{"version":1,"action":"payment","currency":"USD","amount_minor":50000}"#
+    let verified = VerifiedLimit { currency: "USD", limit_minor: 50000, expires_at: 100 }
+    let report = assess_with_limit(body, verified, 99) ?? ""
+    assert report.contains("within_verified_limit")
+    assert report.contains("require_approval")
+    let offline = assess(body) ?? ""
+    assert offline.contains("limit_unsubstantiated")
+    assert offline.contains("require_approval")
+}
+
+test "a negative WebDriver claim never clears a declared agent" {
+    let automated = assess(r#"{"version":1,"action":"login","webdriver":true}"#) ?? ""
+    assert automated.contains("webdriver_declared")
+    let agent = assess(r#"{"version":1,"action":"login","agent":"checkout","webdriver":false}"#) ?? ""
+    assert agent.contains("agent_context_declared")
+    assert agent.contains(r#""webdriver":false"#)
+    assert !agent.contains("webdriver_declared")
+    assert agent.contains("challenge")
+}

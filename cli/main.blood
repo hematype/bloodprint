@@ -1,0 +1,83 @@
+namespace bpcli
+
+priv const MAX_INPUT_BYTES: u64 = 4096
+
+priv const HELP: str = """
+Usage: bloodprint observe
+       bloodprint assess < evidence.json
+       bloodprint --help
+
+observe  Print coarse facts about this process as one line of JSON.
+         observed.os        operating system this program was built for
+         observed.arch      processor architecture the system reports to it
+         observed.terminal  whether its own stdin, stdout and stderr are terminals
+         claimed            always empty because observe takes no input
+         unknown            facts it cannot establish
+         These facts are local and unsigned. Whoever receives them should treat
+         them as claims. Environment variables and device identifiers are never
+         included.
+
+assess   Read at most 4096 bytes of UTF-8 JSON from standard input and print the
+         assessment as one line of JSON. The report gives the decision. Exit
+         status 0 means only that the input was assessed.
+
+Exit codes are 0 for success, 1 for I/O failure and 2 for invalid input or usage.
+"""
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemStdio } { run() }
+}
+
+priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 1 { return refuse("expected one command. See --help") }
+    match args[0] {
+        "observe" => print("${observation(std.os.host_arch_raw())}\n")
+        "assess" => assess_stdin()
+        "--help" => print("$HELP\n")
+        _ => refuse("unknown command. See --help")
+    }
+}
+
+priv fn assess_stdin() -> u8 needs { std.sys.Stdio } {
+    let input = try { read_input()? } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("bloodprint: cannot read standard input")
+            return 1
+        }
+    }
+    if input.len() > MAX_INPUT_BYTES { return refuse("input is larger than 4096 bytes") }
+    let text = try { input.to_str()? } catch {
+        std.Malformed { .. } => return refuse("input is not UTF-8")
+    }
+    let .Some(line) = bloodprint.assess(text) else { return refuse("input is not valid evidence") }
+    print("$line\n")
+}
+
+/// Reads to the end of standard input, or one byte past the limit so the caller can see the excess.
+priv fn read_input() -> std.bytes.Bytes needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.bytes.Bytes.new()
+    while input.len() <= MAX_INPUT_BYTES {
+        if std.sys.Stdio.read_in_max(mut input, MAX_INPUT_BYTES + 1 - input.len())? == 0 { break }
+    }
+    input
+}
+
+/// Writes `text` whole. A closed pipe is a failed write, not a fatal signal.
+priv fn print(text: str) -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out_no_sigpipe(text)?
+        0
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("bloodprint: cannot write standard output")
+            1
+        }
+    }
+}
+
+/// Reports a usage or input error. `reason` never quotes what the caller supplied.
+priv fn refuse(reason: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("bloodprint: $reason")
+    2
+}

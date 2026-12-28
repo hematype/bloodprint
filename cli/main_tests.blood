@@ -1,0 +1,70 @@
+namespace bpcli
+
+/// Only standard input is a terminal, so a test can tell the three streams apart.
+priv layer StdinTerminal: std.sys.Stdio needs { std.sys.Stdio } {
+    fn is_tty(fd: i32) -> bool { fd == 0 }
+    ..
+}
+
+@target(os: "macos")
+test "observe reports each stream separately and names what it cannot know" {
+    provide { std.sys.Stdio.Capture } {
+        provide { StdinTerminal } {
+            assert observation(.Some(.Aarch64)) == r#"{"version":1,"observed":{"os":"macos","arch":"aarch64","terminal":{"stdin":true,"stdout":false,"stderr":false}},"claimed":{},"unknown":["browser","agent","harness"]}"#
+        }
+    }
+}
+
+test "an unrecognized architecture is unknown, not guessed" {
+    provide { std.sys.Stdio.Capture } {
+        let line = observation(.None)
+        assert !line.contains("\"arch\":")
+        assert line.ends_with(r#""unknown":["arch","browser","agent","harness"]}"#)
+    }
+}
+
+test "observe prints one line and does not read standard input" {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.push_arg("observe")
+        std.sys.Stdio.Capture.feed_text("private")
+        assert run() == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.starts_with(r#"{"version":1,"observed":{"os":"#)
+        assert out.ends_with("}\n")
+        assert out.lines().len() == 1
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+        assert std.sys.Stdio.Capture.stdin_left() == 7
+    }
+}
+
+test "usage errors exit 2 without echoing the arguments" {
+    let cases: Vec<Vec<str>> = [[], ["s3cret"], ["observe", "s3cret"], ["assess", "s3cret"]]
+    for args in cases {
+        provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
+            for arg in args { std.sys.Env.Test.push_arg(arg) }
+            assert run() == 2
+            assert std.sys.Stdio.Capture.stdout_text()? == ""
+            let err = std.sys.Stdio.Capture.stderr_text()?
+            assert err.contains("--help")
+            assert !err.contains("s3cret")
+        }
+    }
+}
+
+test "help goes to standard output and exits 0" {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.push_arg("--help")
+        assert run() == 0
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.starts_with("Usage: bloodprint")
+        assert out.ends_with(".\n")
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+test "a failed write to standard output exits 1" {
+    provide { std.sys.Env.Test, std.sys.Stdio.Full } {
+        std.sys.Env.Test.push_arg("observe")
+        assert run() == 1
+    }
+}

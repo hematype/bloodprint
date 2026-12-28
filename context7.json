@@ -1,0 +1,6 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Bloodprint",
+  "description": "Explain device, browser and agent claims behind logins and payments with an offline Blood library, CLI and Wasm module.",
+  "folders": ["docs"]
+}
