@@ -26,11 +26,13 @@ test("collect() returns valid v2 payload and caches static probes", async () => 
   assert.ok(second.collect_ms < 10, `expected cached collect < 10ms, got ${second.collect_ms}`);
 });
 
-test("seal() posts collected payload and returns observation_token", async () => {
+test("seal() posts collected payload without CORS preflight headers and returns observation_token", async () => {
   let seenUrl = "";
+  let seenHeaders = null;
   let seenBody = null;
   const mockFetch = async (url, init) => {
     seenUrl = String(url);
+    seenHeaders = init.headers;
     seenBody = JSON.parse(String(init.body));
     return new Response(
       JSON.stringify({ observation_token: "bp_tok_test.sig", expires_in: 120 }),
@@ -45,6 +47,7 @@ test("seal() posts collected payload and returns observation_token", async () =>
   });
 
   assert.equal(seenUrl, "https://example.test/v1/collect");
+  assert.equal(seenHeaders["Content-Type"], "text/plain;charset=UTF-8");
   assert.equal(seenBody.version, 2);
   assert.equal(seenBody.action, "checkout");
   assert.equal(sealed.observation_token, "bp_tok_test.sig");

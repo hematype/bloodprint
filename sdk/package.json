@@ -1,6 +1,6 @@
 {
   "name": "@hematype/bloodprint",
-  "version": "2.2.0",
+  "version": "2.2.2",
   "description": "Non-blocking browser signal collector, sealed observation helper, and typed server client for Bloodprint.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
