@@ -1,0 +1,499 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+namespace bloodprint
+
+// Open-Core L2-L3 Public Identification:
+// - Pure-Blood browser, OS, and device-class parser
+// - Public 2026 AI Agent Registry + wire-accurate protocol/signature parsing
+// - Known search/SEO/link-preview crawlers, monitors, and standard CLI/headless bots
+// - Non-punitive environment integrity observations (consistent | inconsistent | restricted | unavailable)
+// Contains ZERO risk scoring weights, behavioral biometrics scoring, scam rules, or L5 decisioning.
+
+priv const MAX_IDENTIFY_INPUT_BYTES: u64 = 65536
+
+priv struct AgentMatch {
+    kind: str
+    name: str
+    provider: str
+    category: str
+    harness: Option<str>
+}
+
+priv fn to_ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn parse_browser(ua_l: str, ch_ua_l: str) -> str {
+    if ua_l.contains("headlesschrome") || ch_ua_l.contains("headlesschrome") { return "HeadlessChrome" }
+    if ua_l.contains("edg/") || ua_l.contains("edgios/") || ua_l.contains("edga/") || ch_ua_l.contains("microsoft edge") { return "Edge" }
+    if ua_l.contains("opr/") || ua_l.contains("opios/") || ch_ua_l.contains("opera") { return "Opera" }
+    if ua_l.contains("samsungbrowser/") { return "Samsung" }
+    if ua_l.contains("brave") || ch_ua_l.contains("brave") { return "Brave" }
+    if ua_l.contains("arc/") { return "Arc" }
+    if ua_l.contains("firefox/") || ua_l.contains("fxios/") { return "Firefox" }
+    if ua_l.contains("chrome/") || ua_l.contains("crios/") || ch_ua_l.contains("google chrome") { return "Chrome" }
+    if ua_l.contains("chromium/") || ch_ua_l.contains("chromium") { return "Chromium" }
+    if ua_l.contains("safari/") && ua_l.contains("version/") { return "Safari" }
+    if ua_l.contains("safari/") && (ua_l.contains("iphone") || ua_l.contains("ipad")) { return "Safari" }
+    "Unknown"
+}
+
+priv fn parse_os(ua_l: str, ch_plat_l: str, nav_plat_l: str) -> str {
+    let src = if !ch_plat_l.is_empty() { ch_plat_l } else { ua_l }
+    if src.contains("ios") || ua_l.contains("iphone") || ua_l.contains("ipad") || ua_l.contains("ipod") { return "iOS" }
+    if src.contains("android") || ua_l.contains("android") { return "Android" }
+    if src.contains("chrome os") || ua_l.contains("cros") { return "ChromeOS" }
+    if src.contains("windows") || ua_l.contains("windows") { return "Windows" }
+    if src.contains("macos") || ua_l.contains("macintosh") || ua_l.contains("mac os x") { return "macOS" }
+    if src.contains("linux") || ua_l.contains("linux") { return "Linux" }
+    if nav_plat_l.contains("mac") { return "macOS" }
+    if nav_plat_l.contains("win") { return "Windows" }
+    if nav_plat_l.contains("linux") { return "Linux" }
+    "Unknown"
+}
+
+priv fn parse_device_class(ua_l: str, ch_mobile: Option<bool>, os: str, browser: str) -> str {
+    if ua_l.contains("ipad") || ua_l.contains("tablet") { return "tablet" }
+    if ch_mobile is .Some(true) || ua_l.contains("mobile") || ua_l.contains("iphone") || ua_l.contains("ipod") {
+        return "mobile"
+    }
+    if os == "iOS" || os == "Android" { return "mobile" }
+    if os == "macOS" || os == "Windows" || os == "Linux" || os == "ChromeOS" {
+        if browser != "Unknown" { return "desktop" }
+    }
+    "unknown"
+}
+
+priv fn match_public_actor(ua_l: str, sig_l: str, sig_raw: str) -> Option<AgentMatch> {
+    let combined = if !sig_l.is_empty() { "$sig_l $ua_l" } else { ua_l.clone() }
+    if combined.is_empty() { return .None }
+
+    if combined.contains("chatgpt-operator") || combined.contains("openai-operator")
+        || combined.contains("chatgpt.com/operator") || sig_l.contains("chatgpt.com") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "ChatGPT Agent", provider: "OpenAI", category: "autonomous_browser", harness: .Some("openai_cloud_browser") })
+    }
+    if combined.contains("chatgpt-user") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "ChatGPT-User", provider: "OpenAI", category: "interactive_agent", harness: .Some("chatgpt") })
+    }
+    if combined.contains("oai-searchbot") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "OAI-SearchBot", provider: "OpenAI", category: "ai_search", harness: .None })
+    }
+    if combined.contains("gptbot") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "GPTBot", provider: "OpenAI", category: "ai_training", harness: .None })
+    }
+    if combined.contains("skydive") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Skydive Agent", provider: "OpenAI", category: "computer_use_agent", harness: .Some("skydive") })
+    }
+    if combined.contains("codex") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Codex", provider: "OpenAI", category: "coding_agent", harness: .Some("codex_cli") })
+    }
+    if combined.contains("claude-agent") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Claude Agent", provider: "Anthropic", category: "autonomous_browser", harness: .Some("anthropic_hosted_browser") })
+    }
+    if combined.contains("claude-code") || combined.contains("claudecode") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Claude Code", provider: "Anthropic", category: "coding_agent", harness: .Some("claude_code") })
+    }
+    if combined.contains("claude-desktop") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Claude Desktop", provider: "Anthropic", category: "consumer_agent", harness: .Some("claude_desktop") })
+    }
+    if combined.contains("claude-user") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Claude-User", provider: "Anthropic", category: "interactive_agent", harness: .Some("claude") })
+    }
+    if combined.contains("claude-searchbot") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Claude-SearchBot", provider: "Anthropic", category: "ai_search", harness: .None })
+    }
+    if combined.contains("claudebot") || combined.contains("anthropic-ai") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "ClaudeBot", provider: "Anthropic", category: "ai_training", harness: .None })
+    }
+    if combined.contains("google-agent") || sig_l.contains("agent.bot.goog") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Google Agent", provider: "Google", category: "autonomous_browser", harness: .Some("google_agent") })
+    }
+    if combined.contains("google-cloudvertexbot") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Google CloudVertexBot", provider: "Google", category: "ai_crawler", harness: .None })
+    }
+    if combined.contains("perplexity-user") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Perplexity-User", provider: "Perplexity", category: "interactive_agent", harness: .Some("perplexity") })
+    }
+    if combined.contains("perplexitybot") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "PerplexityBot", provider: "Perplexity", category: "ai_search", harness: .None })
+    }
+    if combined.contains("mistralai-user") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "MistralAI-User", provider: "Mistral", category: "interactive_agent", harness: .Some("mistral") })
+    }
+    if combined.contains("mistralai-index") || combined.contains("mistralai-training") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "MistralAI Crawler", provider: "Mistral", category: "ai_crawler", harness: .None })
+    }
+    if combined.contains("meta-externalfetcher") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Meta ExternalFetcher", provider: "Meta", category: "interactive_agent", harness: .Some("meta_ai") })
+    }
+    if combined.contains("meta-externalagent") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Meta ExternalAgent", provider: "Meta", category: "ai_training", harness: .None })
+    }
+    if combined.contains("amzn-user") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Amazon User Agent", provider: "Amazon", category: "interactive_agent", harness: .Some("amazon_user") })
+    }
+    if combined.contains("amzn-searchbot") || combined.contains("amazonbot") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Amazonbot", provider: "Amazon", category: "ai_crawler", harness: .None })
+    }
+    if combined.contains("agentcore") || sig_l.contains("bedrock-agentcore") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "AWS AgentCore Browser", provider: "AWS", category: "cloud_browser_infra", harness: .Some("agentcore_browser") })
+    }
+    if combined.contains("browserbase") || sig_l.contains("browserbase.com") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Browserbase Session", provider: "Browserbase", category: "cloud_browser_infra", harness: .Some("browserbase") })
+    }
+    if combined.contains("bytespider") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Bytespider", provider: "ByteDance", category: "ai_training", harness: .None })
+    }
+    if combined.contains("ccbot") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "CCBot", provider: "Common Crawl", category: "ai_training", harness: .None })
+    }
+    if combined.contains("googlebot") {
+        return .Some(AgentMatch { kind: "crawler", name: "Googlebot", provider: "Google", category: "search_crawler", harness: .None })
+    }
+    if combined.contains("bingbot") {
+        return .Some(AgentMatch { kind: "crawler", name: "Bingbot", provider: "Microsoft", category: "search_crawler", harness: .None })
+    }
+    if combined.contains("applebot") {
+        return .Some(AgentMatch { kind: "crawler", name: "Applebot", provider: "Apple", category: "search_crawler", harness: .None })
+    }
+    if combined.contains("duckduckbot") {
+        return .Some(AgentMatch { kind: "crawler", name: "DuckDuckBot", provider: "DuckDuckGo", category: "search_crawler", harness: .None })
+    }
+    if combined.contains("yandexbot") {
+        return .Some(AgentMatch { kind: "crawler", name: "YandexBot", provider: "Yandex", category: "search_crawler", harness: .None })
+    }
+    if combined.contains("slackbot") {
+        return .Some(AgentMatch { kind: "crawler", name: "Slackbot", provider: "Slack", category: "link_preview", harness: .None })
+    }
+    if combined.contains("twitterbot") {
+        return .Some(AgentMatch { kind: "crawler", name: "Twitterbot", provider: "X", category: "link_preview", harness: .None })
+    }
+    if combined.contains("facebookexternalhit") {
+        return .Some(AgentMatch { kind: "crawler", name: "Meta Link Preview", provider: "Meta", category: "link_preview", harness: .None })
+    }
+    if combined.contains("discordbot") {
+        return .Some(AgentMatch { kind: "crawler", name: "Discordbot", provider: "Discord", category: "link_preview", harness: .None })
+    }
+    if combined.contains("datadog") || combined.contains("synthetics") {
+        return .Some(AgentMatch { kind: "monitoring", name: "Datadog Synthetics", provider: "Datadog", category: "uptime_monitor", harness: .Some("datadog") })
+    }
+    if combined.contains("pingdom") {
+        return .Some(AgentMatch { kind: "monitoring", name: "Pingdom", provider: "SolarWinds", category: "uptime_monitor", harness: .None })
+    }
+    if combined.contains("uptimerobot") {
+        return .Some(AgentMatch { kind: "monitoring", name: "UptimeRobot", provider: "UptimeRobot", category: "uptime_monitor", harness: .None })
+    }
+    if combined.contains("playwright") {
+        return .Some(AgentMatch { kind: "automation_bot", name: "Playwright", provider: "Microsoft", category: "headless_browser", harness: .Some("playwright") })
+    }
+    if combined.contains("puppeteer") {
+        return .Some(AgentMatch { kind: "automation_bot", name: "Puppeteer", provider: "Google", category: "headless_browser", harness: .Some("puppeteer") })
+    }
+    if combined.contains("selenium") || combined.contains("webdriver") {
+        return .Some(AgentMatch { kind: "automation_bot", name: "Selenium WebDriver", provider: "Selenium", category: "browser_automation", harness: .Some("selenium") })
+    }
+    if combined.contains("headlesschrome") {
+        return .Some(AgentMatch { kind: "automation_bot", name: "HeadlessChrome", provider: "Chromium", category: "headless_browser", harness: .Some("headless_chrome") })
+    }
+    if combined.contains("curl/") {
+        return .Some(AgentMatch { kind: "automation_bot", name: "curl", provider: "curl", category: "http_client", harness: .Some("curl") })
+    }
+    if combined.contains("python-requests") || combined.contains("python-urllib") || combined.contains("python-httpx") {
+        return .Some(AgentMatch { kind: "automation_bot", name: "Python HTTP Client", provider: "Python", category: "http_client", harness: .Some("python_http") })
+    }
+    if combined.contains("go-http-client") {
+        return .Some(AgentMatch { kind: "automation_bot", name: "Go HTTP Client", provider: "Go", category: "http_client", harness: .Some("go_http") })
+    }
+    if !sig_raw.is_empty() {
+        return .Some(AgentMatch {
+            kind: "ai_agent",
+            name: sig_raw.clone(),
+            provider: "Custom",
+            category: "signed_agent",
+            harness: .Some("rfc9421_agent"),
+        })
+    }
+    .None
+}
+
+priv fn is_software_gpu(r_l: str) -> bool {
+    r_l.contains("swiftshader")
+        || r_l.contains("llvmpipe")
+        || r_l.contains("mesa offscreen")
+        || r_l.contains("software rasterizer")
+}
+
+priv fn is_vm_gpu(r_l: str) -> bool {
+    r_l.contains("virtualbox")
+        || r_l.contains("vmware")
+        || r_l.contains("svga3d")
+        || r_l.contains("qemu")
+        || r_l.contains("parallels")
+}
+
+priv fn platform_mismatch(os: str, nav_l: str) -> bool {
+    if os == "Unknown" || nav_l.is_empty() { return false }
+    if os == "macOS" && (nav_l.contains("win") || nav_l.contains("linux")) { return true }
+    if os == "Windows" && (nav_l.contains("mac") || nav_l.contains("linux") || nav_l.contains("iphone")) { return true }
+    if os == "iOS" && (nav_l.contains("win") || nav_l.contains("linux") || nav_l.contains("macintel")) { return true }
+    if os == "Android" && (nav_l.contains("win") || nav_l.contains("mac")) { return true }
+    false
+}
+
+priv fn or_else_str(opt: Option<str>, fallback: str) -> Option<str> {
+    if opt.is_some() { opt.clone() } else { .Some(fallback.clone()) }
+}
+
+/// Public open-core v2 identification entry point:
+/// Computes cookieless device_id + 5 component buckets + public bot/crawler/AI agent
+/// classification + non-punitive integrity observations. Zero L5 decision logic.
+pub fn identify_v2(input: str) -> Option<str> {
+    if input.len() == 0u64 || input.len() > MAX_IDENTIFY_INPUT_BYTES { return .None }
+    let req: IdentifyRequest = std.json.decode(input) catch { std.json.Bad { .. } => return .None }
+    if req.version != 2u64 { return .None }
+
+    let ua = if req.browser.clone() is .Some(b) { b.user_agent ?? "" } else { "" }
+    let ch_ua = if req.browser.clone() is .Some(b) { b.ch_ua ?? "" } else { "" }
+    let ch_platform = if req.browser.clone() is .Some(b) { b.ch_platform ?? "" } else { "" }
+    let ch_mobile: Option<bool> = if req.browser.clone() is .Some(b) { b.ch_mobile } else { .None }
+    let browser_tz = if req.browser.clone() is .Some(b) { b.timezone ?? "" } else { "" }
+    let nav_platform = if req.device.clone() is .Some(d) { d.platform ?? "" } else { "" }
+    let sig_agent = if req.network.clone() is .Some(n) { n.signature_agent ?? "" } else { "" }
+    let sig_verified = if req.network.clone() is .Some(n) { n.signature_verified ?? false } else { false }
+    let sig_protocol: Option<str> = if req.network.clone() is .Some(n) { n.signature_protocol } else { .None }
+
+    let ua_l = to_ascii_lower(ua)
+    let ch_ua_l = to_ascii_lower(ch_ua)
+    let ch_plat_l = to_ascii_lower(ch_platform)
+    let nav_plat_l = to_ascii_lower(nav_platform)
+    let sig_l = to_ascii_lower(sig_agent)
+
+    let browser = parse_browser(ua_l, ch_ua_l)
+    let os = parse_os(ua_l, ch_plat_l, nav_plat_l)
+    let device_class = parse_device_class(ua_l, ch_mobile, os, browser)
+
+    let flags: Vec<str> = []
+    let headless = browser == "HeadlessChrome"
+    let software_rendering = false
+    let vm_or_emulator = false
+    let canvas_unstable = false
+    let detected_harness: Option<str> = .None
+    let hard_automation = false
+
+    if req.automation is .Some(a) {
+        if a.webdriver is .Some(true) {
+            flags.push("webdriver_active")
+            headless = true
+            hard_automation = true
+        }
+        if a.playwright_detected is .Some(true) {
+            flags.push("playwright_runtime")
+            headless = true
+            hard_automation = true
+            detected_harness = .Some("playwright")
+        }
+        if a.puppeteer_detected is .Some(true) {
+            flags.push("puppeteer_runtime")
+            headless = true
+            hard_automation = true
+            detected_harness = .Some("puppeteer")
+        }
+        if a.selenium_detected is .Some(true) {
+            flags.push("selenium_runtime")
+            hard_automation = true
+            detected_harness = .Some("selenium")
+        }
+        if a.cdp_detected is .Some(true) {
+            flags.push("cdp_automation_hook")
+            headless = true
+            hard_automation = true
+            if detected_harness.is_none() { detected_harness = .Some("cdp") }
+        }
+        if a.worker_navigator_mismatch is .Some(true) {
+            flags.push("worker_navigator_mismatch")
+        }
+        if a.iframe_navigator_mismatch is .Some(true) {
+            flags.push("iframe_navigator_mismatch")
+        }
+        if a.prototype_lies_count is .Some(lies) {
+            if lies > 0u64 { flags.push("prototype_descriptor_tampered") }
+        }
+    }
+
+    if req.graphics.clone() is .Some(g) {
+        let renderer_l = to_ascii_lower(g.webgl_renderer ?? "")
+        if !renderer_l.is_empty() && is_software_gpu(renderer_l) {
+            software_rendering = true
+            flags.push("software_rendering_gpu")
+        } else if !renderer_l.is_empty() && is_vm_gpu(renderer_l) {
+            vm_or_emulator = true
+            flags.push("vm_or_emulator_gpu")
+        }
+        if g.canvas_unstable is .Some(true) {
+            canvas_unstable = true
+        }
+    }
+
+    if platform_mismatch(os, nav_plat_l) {
+        flags.push("ua_platform_mismatch")
+    }
+
+    let edge_tz = if req.network.clone() is .Some(n) { n.edge_timezone ?? "" } else { "" }
+    let timezone_mismatch = !browser_tz.is_empty() && !edge_tz.is_empty() && to_ascii_lower(browser_tz) != to_ascii_lower(edge_tz)
+    if timezone_mismatch { flags.push("timezone_geo_mismatch") }
+
+    let has_browser_probes = req.graphics.is_some() || req.device.is_some()
+    let integrity_status = if !flags.is_empty() {
+        "inconsistent"
+    } else if canvas_unstable {
+        "restricted"
+    } else if !has_browser_probes {
+        "unavailable"
+    } else {
+        "consistent"
+    }
+
+    let mtls_verified = if req.network.clone() is .Some(n) { n.mtls_verified ?? false } else { false }
+    let datacenter = if req.network.clone() is .Some(n) { n.is_datacenter ?? false } else { false }
+    let is_tor = if req.network.clone() is .Some(n) { (n.is_tor ?? false) || (n.country == .Some("T1")) } else { false }
+    let proxy_or_vpn = if req.network.clone() is .Some(n) { (n.is_vpn ?? false) || (n.is_proxy ?? false) || is_tor } else { false }
+    let incognito = if req.device.clone() is .Some(d) { d.incognito_likely ?? false } else { false }
+
+    let tls_fingerprint: Option<str> = if req.network.clone() is .Some(n) {
+        if n.ja4_hash.is_some() { n.ja4_hash }
+        else if n.ja3_hash.is_some() { n.ja3_hash }
+        else if n.tls_extensions_sha1.is_some() { n.tls_extensions_sha1 }
+        else { n.tls_ciphers_sha1 }
+    } else { .None }
+
+    let actor = match match_public_actor(ua_l, sig_l, sig_agent) {
+        .Some(m) => {
+            let harness = if m.harness.is_some() { m.harness } else { detected_harness }
+            let assurance = if sig_verified || mtls_verified { "verified" } else { "claimed" }
+            let proto: Option<str> = if mtls_verified && !sig_verified {
+                .Some("mtls_client_cert")
+            } else if sig_verified {
+                or_else_str(sig_protocol, "rfc9421_web_bot_auth")
+            } else {
+                sig_protocol
+            }
+            ActorVerdict {
+                kind: m.kind.clone(),
+                is_bot: true,
+                is_ai_agent: m.kind == "ai_agent",
+                is_crawler: m.kind == "crawler",
+                identity_assurance: assurance,
+                name: .Some(m.name),
+                provider: .Some(m.provider),
+                category: .Some(m.category),
+                harness,
+                signature_protocol: proto,
+            }
+        }
+        .None => {
+            if hard_automation || headless {
+                let name = match detected_harness.clone() {
+                    .Some("playwright") => "Playwright",
+                    .Some("puppeteer") => "Puppeteer",
+                    .Some("selenium") => "Selenium",
+                    .Some("cdp") => "CDP Headless Browser",
+                    _ => "Headless Automation",
+                }
+                ActorVerdict {
+                    kind: "automation_bot",
+                    is_bot: true,
+                    is_ai_agent: false,
+                    is_crawler: false,
+                    identity_assurance: "spoofed",
+                    name: .Some(name),
+                    provider: .None,
+                    category: .Some("browser_automation"),
+                    harness: detected_harness,
+                    signature_protocol: .None,
+                }
+            } else if browser != "Unknown" || has_browser_probes {
+                ActorVerdict {
+                    kind: "human",
+                    is_bot: false,
+                    is_ai_agent: false,
+                    is_crawler: false,
+                    identity_assurance: if mtls_verified { "verified" } else if has_browser_probes { "observed" } else { "inferred" },
+                    name: .None,
+                    provider: .None,
+                    category: .Some("human_browser"),
+                    harness: .None,
+                    signature_protocol: if mtls_verified { .Some("mtls_client_cert") } else { .None },
+                }
+            } else {
+                ActorVerdict {
+                    kind: "unknown",
+                    is_bot: false,
+                    is_ai_agent: false,
+                    is_crawler: false,
+                    identity_assurance: "unknown",
+                    name: .None,
+                    provider: .None,
+                    category: .None,
+                    harness: .None,
+                    signature_protocol: .None,
+                }
+            }
+        }
+    }
+
+    let environment = if actor.kind == "automation_bot" && actor.category == .Some("http_client") {
+        "cli_runtime"
+    } else if actor.harness == .Some("browserbase") || (headless && datacenter) {
+        "cloud_browser"
+    } else if vm_or_emulator {
+        "ephemeral_sandbox"
+    } else if browser != "Unknown" && (device_class == "desktop" || device_class == "mobile" || device_class == "tablet") {
+        "consumer_device"
+    } else {
+        "unknown"
+    }
+
+    let final_class = if environment == "cloud_browser" { "cloud_browser" } else if environment == "cli_runtime" { "server" } else { device_class }
+    let device = derive_device_identity(req, os, browser, final_class)
+
+    let degraded: Vec<str> = []
+    if !has_browser_probes { degraded.push("browser_collector_absent") }
+    if req.network.is_none() { degraded.push("edge_network_absent") }
+    let status = if degraded.is_empty() { "complete" } else { "partial" }
+
+    let http_protocol: Option<str> = if req.network.clone() is .Some(n) { n.http_protocol } else { .None }
+    let tls_version: Option<str> = if req.network.clone() is .Some(n) { n.tls_version } else { .None }
+    let as_org: Option<str> = if req.network.clone() is .Some(n) { n.as_org } else { .None }
+    let country: Option<str> = if req.network.clone() is .Some(n) { n.country } else { .None }
+
+    .Some(std.json.encode(IdentifyReport {
+        status,
+        degraded,
+        device,
+        actor,
+        runtime: RuntimeProfile {
+            environment,
+            vm_or_emulator,
+            software_rendering,
+            headless,
+            datacenter_origin: datacenter,
+            proxy_or_vpn,
+            timezone_mismatch,
+            incognito,
+            mtls_verified,
+            http_protocol,
+            tls_version,
+            tls_fingerprint,
+            as_org,
+            country,
+        },
+        integrity: IntegritySummary {
+            status: integrity_status,
+            flags,
+        },
+    }))
+}

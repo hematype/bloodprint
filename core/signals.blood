@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+namespace bloodprint
+
+// Open-Core L1-L3 Signal & Identification Schema (Bloodprint v2).
+// Standardizes local cookieless device ID, public bot/crawler/AI agent classification,
+// and non-punitive environment integrity observations.
+// Contains zero risk scoring weights, scam heuristics, policy rules, or L5 decisioning.
+
+@derive(std.Json)
+pub struct IdentifyRequest {
+    pub version: u64
+    pub device: Option<DeviceSignals> = .None
+    pub browser: Option<BrowserSignals> = .None
+    pub graphics: Option<GraphicsSignals> = .None
+    pub automation: Option<AutomationSignals> = .None
+    pub behavior: Option<BehaviorTelemetry> = .None
+    pub network: Option<NetworkSignals> = .None
+}
+
+@derive(std.Json)
+pub struct DeviceSignals {
+    pub platform: Option<str> = .None
+    pub arch: Option<str> = .None
+    pub hardware_concurrency: Option<u64> = .None
+    pub device_memory_gb: Option<u64> = .None
+    pub max_touch_points: Option<u64> = .None
+    pub screen_width: Option<u64> = .None
+    pub screen_height: Option<u64> = .None
+    pub color_depth: Option<u64> = .None
+    /// Diagnostic only; excluded from stable device_id (changes on browser zoom).
+    pub pixel_ratio_x100: Option<u64> = .None
+    pub pointer_type: Option<str> = .None
+    pub color_gamut: Option<str> = .None
+    pub dynamic_range: Option<str> = .None
+    pub incognito_likely: Option<bool> = .None
+    pub cookies_enabled: Option<bool> = .None
+    pub client_net_rtt_ms: Option<u64> = .None
+}
+
+@derive(std.Json)
+pub struct BrowserSignals {
+    pub user_agent: Option<str> = .None
+    pub ch_ua: Option<str> = .None
+    pub ch_platform: Option<str> = .None
+    pub ch_mobile: Option<bool> = .None
+    pub vendor: Option<str> = .None
+    pub language: Option<str> = .None
+    pub languages_count: Option<u64> = .None
+    pub timezone: Option<str> = .None
+    /// Diagnostic only; excluded from stable device_id (changes on DST transitions).
+    pub timezone_offset_min: Option<i64> = .None
+    pub calendar: Option<str> = .None
+    pub numbering_system: Option<str> = .None
+    pub math_hash: Option<str> = .None
+    pub voices_count: Option<u64> = .None
+    pub voices_hash: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct GraphicsSignals {
+    pub webgl_vendor: Option<str> = .None
+    pub webgl_renderer: Option<str> = .None
+    pub webgl_caps_hash: Option<str> = .None
+    pub webgpu_vendor: Option<str> = .None
+    pub webgpu_arch: Option<str> = .None
+    pub webgpu_limits_hash: Option<str> = .None
+    pub canvas_geometry_hash: Option<str> = .None
+    pub canvas_hash: Option<str> = .None
+    pub canvas_unstable: Option<bool> = .None
+    pub audio_hash: Option<str> = .None
+    pub fonts_hash: Option<str> = .None
+    pub font_count: Option<u64> = .None
+}
+
+@derive(Copy, std.Json)
+pub struct AutomationSignals {
+    pub webdriver: Option<bool> = .None
+    pub cdp_detected: Option<bool> = .None
+    pub playwright_detected: Option<bool> = .None
+    pub puppeteer_detected: Option<bool> = .None
+    pub selenium_detected: Option<bool> = .None
+    pub phantom_detected: Option<bool> = .None
+    pub worker_navigator_mismatch: Option<bool> = .None
+    pub iframe_navigator_mismatch: Option<bool> = .None
+    pub chrome_runtime_missing: Option<bool> = .None
+    pub plugins_count: Option<u64> = .None
+    pub permission_inconsistency: Option<bool> = .None
+    pub zero_outer_dimensions: Option<bool> = .None
+    pub native_fn_tampered: Option<bool> = .None
+    pub prototype_lies_count: Option<u64> = .None
+    pub eval_length_anomaly: Option<bool> = .None
+}
+
+/// Raw, privacy-safe interaction telemetry envelope (zero scoring in open-core).
+@derive(std.Json)
+pub struct BehaviorTelemetry {
+    pub input_modality: Option<str> = .None
+    pub pointer_events: Option<u64> = .None
+    pub mouse_entropy: Option<u64> = .None
+    pub straightness_x100: Option<u64> = .None
+    pub no_path_click_rate_x100: Option<u64> = .None
+    pub center_click_ratio_x100: Option<u64> = .None
+    pub fast_fitts_ratio_x100: Option<u64> = .None
+    pub apparent_jump_count: Option<u64> = .None
+    pub key_events: Option<u64> = .None
+    pub median_key_hold_ms: Option<u64> = .None
+    pub sub10ms_hold_ratio_x100: Option<u64> = .None
+    pub avg_key_cadence_ms: Option<u64> = .None
+    pub iki_std_ms: Option<u64> = .None
+    pub pause_burst_cycles: Option<u64> = .None
+    pub segmented_entry_bursts: Option<u64> = .None
+    pub programmatic_fill_count: Option<u64> = .None
+    pub session_handoff_detected: Option<bool> = .None
+    pub visibility_switches: Option<u64> = .None
+    pub paste_detected: Option<bool> = .None
+    pub dwell_ms: Option<u64> = .None
+}
+
+@derive(std.Json)
+pub struct NetworkSignals {
+    pub http_protocol: Option<str> = .None
+    pub tls_version: Option<str> = .None
+    pub tls_cipher: Option<str> = .None
+    pub tls_ciphers_sha1: Option<str> = .None
+    pub tls_extensions_sha1: Option<str> = .None
+    pub tls_hello_len: Option<u64> = .None
+    pub tls_kex_group: Option<str> = .None
+    pub mtls_cert_sha256: Option<str> = .None
+    pub mtls_verified: Option<bool> = .None
+    pub ja3_hash: Option<str> = .None
+    pub ja4_hash: Option<str> = .None
+    pub client_rtt_ms: Option<u64> = .None
+    pub edge_timezone: Option<str> = .None
+    pub asn: Option<u64> = .None
+    pub as_org: Option<str> = .None
+    pub country: Option<str> = .None
+    pub is_datacenter: Option<bool> = .None
+    pub is_vpn: Option<bool> = .None
+    pub is_proxy: Option<bool> = .None
+    pub is_tor: Option<bool> = .None
+    pub sec_fetch_present: Option<bool> = .None
+    pub accept_language_present: Option<bool> = .None
+    pub accept_prefers_markdown: Option<bool> = .None
+    pub foil_aap_present: Option<bool> = .None
+    pub signature_agent: Option<str> = .None
+    /// True ONLY when the host cryptographically verified the HTTP Message Signature.
+    pub signature_verified: Option<bool> = .None
+    pub signature_protocol: Option<str> = .None
+}
+
+// --- Open-Core Identification Output ---
+
+@derive(std.Json)
+pub struct IdentifyReport {
+    pub version: u64 = 2
+    pub engine: str = "bloodprint-oss-v2"
+    /// "complete" | "partial"
+    pub status: str
+    pub degraded: Vec<str>
+    pub device: DeviceIdentity
+    pub actor: ActorVerdict
+    pub runtime: RuntimeProfile
+    pub integrity: IntegritySummary
+}
+
+@derive(std.Json)
+pub struct DeviceComponents {
+    @std.Json(omit_empty) pub hardware: Option<str>
+    @std.Json(omit_empty) pub graphics: Option<str>
+    @std.Json(omit_empty) pub render: Option<str>
+    @std.Json(omit_empty) pub locale: Option<str>
+    @std.Json(omit_empty) pub browser: Option<str>
+    @std.Json(omit_empty) pub network: Option<str>
+}
+
+@derive(std.Json)
+pub struct DeviceIdentity {
+    /// Local drift-resistant cookieless device ID.
+    pub device_id: str
+    /// Exact deterministic observation hash including volatile fields.
+    pub observation_id: str
+    /// Verified mTLS client certificate credential ID when presented and valid.
+    @std.Json(omit_empty) pub credential_id: Option<str>
+    pub persistence: str
+    pub signal_coverage: u64
+    pub cookieless: bool
+    pub incognito_resilient: bool
+    pub os: str
+    pub browser: str
+    pub device_class: str
+    pub signal_count: u64
+    pub components: DeviceComponents
+}
+
+@derive(std.Json)
+pub struct ActorVerdict {
+    /// "human" | "ai_agent" | "crawler" | "automation_bot" | "monitoring" | "unknown"
+    pub kind: str
+    pub is_bot: bool
+    pub is_ai_agent: bool
+    pub is_crawler: bool
+    /// "verified" | "observed" | "claimed" | "inferred" | "spoofed" | "unknown"
+    pub identity_assurance: str
+    @std.Json(omit_empty) pub name: Option<str>
+    @std.Json(omit_empty) pub provider: Option<str>
+    @std.Json(omit_empty) pub category: Option<str>
+    @std.Json(omit_empty) pub harness: Option<str>
+    @std.Json(omit_empty) pub signature_protocol: Option<str>
+}
+
+@derive(std.Json)
+pub struct RuntimeProfile {
+    pub environment: str
+    pub vm_or_emulator: bool
+    pub software_rendering: bool
+    pub headless: bool
+    pub datacenter_origin: bool
+    pub proxy_or_vpn: bool
+    pub timezone_mismatch: bool
+    pub incognito: bool
+    pub mtls_verified: bool
+    @std.Json(omit_empty) pub http_protocol: Option<str>
+    @std.Json(omit_empty) pub tls_version: Option<str>
+    @std.Json(omit_empty) pub tls_fingerprint: Option<str>
+    @std.Json(omit_empty) pub as_org: Option<str>
+    @std.Json(omit_empty) pub country: Option<str>
+}
+
+@derive(std.Json)
+pub struct IntegritySummary {
+    /// "consistent" | "inconsistent" | "restricted" | "unavailable"
+    pub status: str
+    pub flags: Vec<str>
+}
