@@ -5,7 +5,7 @@
 
 **Sub-millisecond open-source cookieless Device ID, Public Bot/Crawler/AI Agent Detection, and Open Signal Standard — written in [Blood](https://blood-lang.org/), compiled to native and zero-import WebAssembly.**
 
-Bloodprint is the open-core identification and signal engine behind [bloodprint.dev](https://bloodprint.dev/):
+Bloodprint is the open-source identification and signal engine behind [bloodprint.dev](https://bloodprint.dev/):
 
 1. **Local Cookieless Device ID (L2)** — Zero-heap-allocation pure-Blood SHA-256 `device_id` (`bp_dev_*`), exact `event_id` (`bp_evt_*`), optional mTLS `credential_id`, and 6 drift-tolerant family buckets (`hardware`, `graphics`, `render`, `locale`, `browser`, `network`). Excludes cookies, IP addresses, browser zoom DPR, and DST-sensitive timezone offsets.
 2. **Fast-Path Public Bot, Crawler & Major AI Agent Detection (L3)** — Deterministic classification for browsers, OS, search/social crawlers (`Googlebot`, `Bingbot`, `Applebot`, `TelegramBot`, `Slackbot`), standard headless frameworks (`Playwright`, `Puppeteer`, `Selenium`, `HeadlessChrome`, `curl`), cloud browser infrastructure (`Browserbase`, `AWS AgentCore`), and major self-identifying AI agents (`ChatGPT Agent` / `Signature-Agent: https://chatgpt.com`, `Skydive`, `Codex`, `Claude Agent`, `Claude Code`, `Claude Desktop`, `Google Agent`, `Project Mariner`, `Grok Bot`, `Perplexity-User`, `MistralAI-User`, `Meta ExternalFetcher`, `Amazonbot`, `Foil AAP`). Clearly separates `verified` cryptographic signatures from `claimed`, `inferred`, and `spoofed` verification statuses.
@@ -82,7 +82,7 @@ blood build bpwasm --release --opt=s --target wasm32-unknown-unknown --emit cdyl
 ```
 
 Exports:
-- `bloodprint_identify_v3(input_ptr, input_len, output_ptr, output_capacity) -> u32` — Open-core cookieless device ID, 6 component buckets, public bot/crawler/AI agent classification, split `environment` + `network` profiles, and `integrity` summary (up to 64 KiB).
+- `bloodprint_identify_v3(input_ptr, input_len, output_ptr, output_capacity) -> u32` — Open-source cookieless device ID, 6 component buckets, public bot/crawler/AI agent classification, split `environment` + `network` profiles, and `integrity` summary (up to 64 KiB).
 
 ## Verify
 

@@ -1,4 +1,4 @@
-# Integrate Bloodprint Open-Core (Blood, WebAssembly, and Browser Collector)
+# Integrate Open-Source Bloodprint (Blood, WebAssembly, and Browser Collector)
 
 The [`core`](../core/) package has zero external dependencies and requests zero host capabilities.
 
