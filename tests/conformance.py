@@ -1,4 +1,4 @@
-"""Exercise the native stdin boundaries for v2 (identify + bench)."""
+"""Exercise the native stdin boundaries for v3 (identify + bench)."""
 
 import json
 import subprocess
@@ -23,13 +23,16 @@ def example(name):
     return (ROOT / "fixtures" / (name + ".json")).read_bytes()
 
 
-def test_v2_identify_and_bench():
+def test_v3_identify_and_bench():
     report = run_cmd("identify", example("identify-agent"))
-    assert report["version"] == 2
-    assert report["engine"] == "bloodprint-oss-v2"
+    assert report["version"] == 3
+    assert report["engine"] == "bloodprint-oss-v3"
+    assert report["event_id"].startswith("bp_evt_")
     assert report["actor"]["kind"] == "ai_agent"
     assert report["actor"]["name"] == "ChatGPT Agent"
-    assert report["actor"]["identity_assurance"] == "verified"
+    assert report["actor"]["verification"] == "verified"
+    assert "environment" in report and "network" in report
+    assert "runtime" not in report
     assert "decision" not in report
 
     for invalid in (b"", b"{}", b"canary\xff", b" " * 65537):
@@ -40,5 +43,5 @@ def test_v2_identify_and_bench():
 
 
 if __name__ == "__main__":
-    test_v2_identify_and_bench()
-    print("v2 CLI conformance suite passed")
+    test_v3_identify_and_bench()
+    print("v3 CLI conformance suite passed")

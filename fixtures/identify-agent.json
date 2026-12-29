@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "browser": {
     "user_agent": "Mozilla/5.0 (compatible; ChatGPT-Operator/1.0; +https://openai.com/operator)"
   },

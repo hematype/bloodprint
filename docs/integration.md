@@ -5,8 +5,8 @@ The [`core`](../core/) package has zero external dependencies and requests zero 
 ## 1. Call from Blood
 
 ```blood
-let request = r#"{"version":2,"browser":{"user_agent":"Claude-Code/1.5"},"network":{"signature_agent":"Claude-Code","signature_verified":true}}"#
-let .Some(report) = bloodprint.identify_v2(request) else { return 2 }
+let request = r#"{"version":3,"browser":{"user_agent":"Claude-Code/1.5"},"network":{"signature_agent":"Claude-Code","signature_verified":true}}"#
+let .Some(report) = bloodprint.identify_v3(request) else { return 2 }
 ```
 
 ## 2. Build & Call from WebAssembly
@@ -20,18 +20,18 @@ blood build bpwasm --release --opt=s --target wasm32-unknown-unknown --emit cdyl
 Exported C-ABI signature:
 
 ```text
-bloodprint_identify_v2(input_ptr: i32, input_len: i32, output_ptr: i32, output_capacity: i32) -> i32
+bloodprint_identify_v3(input_ptr: i32, input_len: i32, output_ptr: i32, output_capacity: i32) -> i32
 ```
 
 1. Allocate two disjoint 65536-byte scratch buffers via `blood_alloc(65536, 16)`.
-2. Write up to 65536 bytes of UTF-8 JSON (`{"version":2,...}`) into `input_ptr`.
-3. Call `bloodprint_identify_v2(input_ptr, input_len, output_ptr, 65536)`.
+2. Write up to 65536 bytes of UTF-8 JSON (`{"version":3,...}`) into `input_ptr`.
+3. Call `bloodprint_identify_v3(input_ptr, input_len, output_ptr, 65536)`.
 4. Read `n` bytes (`1..=65536`) from `output_ptr` as UTF-8 JSON. Zero means invalid input or insufficient output space.
 5. Free both buffers with `blood_free(ptr, 65536)`.
 
 ## 3. TypeScript SDK & Non-Blocking Browser Collector
 
-Install `@hematype/bloodprint` or load the pre-warmed CDN bundle (`https://bloodprint.dev/bp.js`, rolling v2 `https://bloodprint.dev/bp/v2.js`, or immutable `https://bloodprint.dev/bp/v2.4.0.js`):
+Install `@hematype/bloodprint` or load the pre-warmed CDN bundle (`https://bloodprint.dev/bp.js`, rolling v3 `https://bloodprint.dev/bp/v3.js`, or immutable `https://bloodprint.dev/bp/v3.0.0.js`):
 
 ```html
 <link rel="preconnect" href="https://bloodprint.dev" crossorigin>
@@ -42,10 +42,10 @@ Install `@hematype/bloodprint` or load the pre-warmed CDN bundle (`https://blood
 import { bp } from "@hematype/bloodprint";
 
 // Pre-warm static probes on idle, then collect + seal in one call at login or checkout:
-const { observation_token } = await bp.seal({ action: "login" });
+const { sealed_token } = await bp.seal({ event_type: "login" });
 
 // Or collect raw signals locally to feed into your own bloodprint.wasm module:
-const { payload } = await bp.collect({ action: "identify" });
+const { payload } = await bp.collect({ event_type: "identify" });
 ```
 
 Static hardware and graphics probes run once per page load with frame-yielding between heavy steps so `bp.collect()` and `bp.seal()` do not stall page rendering or form input. Zero device-ID hashing, classification, or scoring runs in JavaScript.
@@ -56,7 +56,7 @@ On your server (Node 20+, Cloudflare Workers, Deno, Bun), use `@hematype/bloodpr
 import { Bloodprint, verifyWebhookSignature } from "@hematype/bloodprint/server";
 
 const client = new Bloodprint({ apiKey: process.env.BLOODPRINT_API_KEY! });
-const report = await client.evaluate({ observation_token, action: "login" });
+const report = await client.evaluate({ sealed_token, event_type: "login" });
 ```
 
 ## 4. First-Party Proxy on Cloudflare Workers

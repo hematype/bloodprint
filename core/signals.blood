@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 namespace bloodprint
 
-// Open-Core L1-L3 Signal & Identification Schema (Bloodprint v2.4).
+// Open-Core L1-L3 Signal & Identification Schema (Bloodprint v3).
 // Standardizes local cookieless device ID, public bot/crawler/AI agent classification,
 // and non-punitive environment integrity observations.
 // Contains zero risk scoring weights, scam heuristics, policy rules, or L5 decisioning.
@@ -178,14 +178,17 @@ pub struct NetworkSignals {
 
 @derive(std.Json)
 pub struct IdentifyReport {
-    pub version: u64 = 2
-    pub engine: str = "bloodprint-oss-v2"
+    pub version: u64 = 3
+    pub engine: str = "bloodprint-oss-v3"
+    /// Exact deterministic event hash including volatile fields.
+    pub event_id: str
     /// "complete" | "partial"
     pub status: str
     pub degraded: Vec<str>
     pub device: DeviceIdentity
     pub actor: ActorVerdict
-    pub runtime: RuntimeProfile
+    pub environment: EnvironmentProfile
+    pub network: NetworkProfile
     pub integrity: IntegritySummary
 }
 
@@ -203,8 +206,6 @@ pub struct DeviceComponents {
 pub struct DeviceIdentity {
     /// Local drift-resistant cookieless device ID.
     pub device_id: str
-    /// Exact deterministic observation hash including volatile fields.
-    pub observation_id: str
     /// Verified mTLS client certificate credential ID when presented and valid.
     @std.Json(omit_empty) pub credential_id: Option<str>
     pub persistence: str
@@ -226,7 +227,7 @@ pub struct ActorVerdict {
     pub is_ai_agent: bool
     pub is_crawler: bool
     /// "verified" | "observed" | "claimed" | "inferred" | "spoofed" | "unknown"
-    pub identity_assurance: str
+    pub verification: str
     @std.Json(omit_empty) pub name: Option<str>
     @std.Json(omit_empty) pub provider: Option<str>
     @std.Json(omit_empty) pub category: Option<str>
@@ -235,21 +236,26 @@ pub struct ActorVerdict {
 }
 
 @derive(std.Json)
-pub struct RuntimeProfile {
-    pub environment: str
+pub struct EnvironmentProfile {
+    pub kind: str
+    pub headless: bool
+    pub incognito: bool
     pub vm_or_emulator: bool
     pub software_rendering: bool
-    pub headless: bool
-    pub datacenter_origin: bool
+}
+
+@derive(std.Json)
+pub struct NetworkProfile {
+    @std.Json(omit_empty) pub country: Option<str>
+    @std.Json(omit_empty) pub as_org: Option<str>
     pub proxy_or_vpn: bool
+    pub datacenter_origin: bool
     pub timezone_mismatch: bool
-    pub incognito: bool
     pub mtls_verified: bool
     @std.Json(omit_empty) pub http_protocol: Option<str>
     @std.Json(omit_empty) pub tls_version: Option<str>
     @std.Json(omit_empty) pub tls_fingerprint: Option<str>
-    @std.Json(omit_empty) pub as_org: Option<str>
-    @std.Json(omit_empty) pub country: Option<str>
+    @std.Json(omit_empty) pub client_rtt_ms: Option<u64>
 }
 
 @derive(std.Json)

@@ -6,7 +6,7 @@ strict open-core vs. Bloodprint Cloud boundary.
 ## Scope & boundary
 
 This repository is **public (MIT OR Apache-2.0)**. It owns:
-- `core/`: Blood 0.0.26 local cookieless `device_id` + 6 component buckets (`fingerprint.blood`), open v2 signal schema (`signals.blood`), and baseline public bot/crawler/AI agent classification (`classifier.blood`).
+- `core/`: Blood 0.0.26 local cookieless `device_id` + 6 component buckets (`fingerprint.blood`), open v3 signal schema (`signals.blood`), and baseline public bot/crawler/AI agent classification (`classifier.blood`).
 - `cli/` & `wasm/`: Native CLI (`bpcli.main`) and standalone zero-import Wasm module (`bpwasm`).
 - `sdk/`: `@hematype/bloodprint` — slim browser collector (`src/index.ts`, `src/probes.ts`, `src/behavior.ts`), typed server client (`src/server.ts`), and signed first-party Cloudflare Workers proxy (`src/cloudflare.ts`).
 

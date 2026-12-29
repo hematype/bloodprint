@@ -121,10 +121,10 @@ export class Bloodprint {
     }
   }
 
-  /** Evaluate an `observation_token` or direct server-side signal payload (`POST /v1/evaluate`). */
+  /** Evaluate a `sealed_token` or direct server-side signal payload (`POST /v1/evaluate`). */
   evaluate(input: EvaluateInput): Promise<EvaluationResponse> {
     return this.request<EvaluationResponse>("POST", "/v1/evaluate", {
-      version: 2,
+      version: 3,
       ...input,
     });
   }
@@ -152,13 +152,13 @@ export class Bloodprint {
 
   /** Query recent evaluations from the decision explorer (`GET /v1/evaluations`). */
   listEvaluations(params?: {
-    action?: string;
+    event_type?: string;
     decision?: string;
     actor_kind?: string;
     limit?: number;
   }): Promise<{ evaluations: EvaluationAuditRow[] }> {
     const qs = new URLSearchParams();
-    if (params?.action) qs.set("action", params.action);
+    if (params?.event_type) qs.set("event_type", params.event_type);
     if (params?.decision) qs.set("decision", params.decision);
     if (params?.actor_kind) qs.set("actor_kind", params.actor_kind);
     if (typeof params?.limit === "number") qs.set("limit", String(params.limit));

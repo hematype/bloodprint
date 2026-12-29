@@ -1,9 +1,9 @@
 # `@hematype/bloodprint`
 
-Non-blocking browser signal collector, one-line sealed observation helper, signed Cloudflare Workers first-party proxy connector, and typed server client for [Bloodprint](https://bloodprint.dev).
+Non-blocking browser signal collector, one-line sealed token helper, signed Cloudflare Workers first-party proxy connector, and typed server client for [Bloodprint](https://bloodprint.dev).
 
 - **Zero runtime dependencies**
-- **Built with `tsdown` + `rolldown`** (~4.4 KB Brotli slim OSS bundle; hosted `https://bloodprint.dev/bp.js` is ~7.7 KB Brotli with Cloud anti-stealth probes)
+- **Built with `tsdown` + `rolldown`** (~4.3 KB Brotli slim OSS bundle; hosted `https://bloodprint.dev/bp.js` is ~7.6 KB Brotli with Cloud anti-stealth probes)
 - **Idle pre-warming & frame-yielding** so static hardware/graphics/cross-realm probes run once per page load without stalling input or rendering
 - **Three runtime exports**: browser (`@hematype/bloodprint`), server (`@hematype/bloodprint/server` for Node 20+, Cloudflare Workers, Deno, Bun), and Cloudflare first-party signed proxy connector (`@hematype/bloodprint/cloudflare`)
 
@@ -20,22 +20,22 @@ Or drop the pre-warmed CDN bundle into HTML:
 <script async src="https://bloodprint.dev/bp.js"></script>
 ```
 
-For rolling v2 caching or exact-version immutable caching with Subresource Integrity (SRI):
+For rolling v3 caching or exact-version immutable caching with Subresource Integrity (SRI):
 
 ```html
-<!-- Rolling v2 (1h browser cache, 24h edge, 7d SWR) -->
-<script async src="https://bloodprint.dev/bp/v2.js"></script>
+<!-- Rolling v3 (1h browser cache, 24h edge, 7d SWR) -->
+<script async src="https://bloodprint.dev/bp/v3.js"></script>
 
 <!-- Exact immutable version (1-year cache + SRI) -->
 <script
   async
-  src="https://bloodprint.dev/bp/v2.4.0.js"
-  integrity="sha384-5SW2t4zreyp1NQHGbDLi1Tj930enNhPlJXSHonLpr9hv+TCRMePtdDXj6edm4oI7"
+  src="https://bloodprint.dev/bp/v3.0.0.js"
+  integrity="sha384-SqEH1LO2tyCMhdfLj5CJ2lkPivblnORjNCPI0JkBdatRI4cnq/ZKnIsmMxhoFLfd"
   crossorigin="anonymous"
 ></script>
 ```
 
-## Browser: one-line sealed observation
+## Browser: one-line sealed token
 
 ```ts
 import { bp } from "@hematype/bloodprint";
@@ -44,20 +44,20 @@ import { bp } from "@hematype/bloodprint";
 bp.warm();
 
 // At login, signup, payee add, or checkout: collect + seal at the edge in one call
-const { observation_token } = await bp.seal({ action: "login" });
+const { sealed_token } = await bp.seal({ event_type: "login" });
 
-// Send only the opaque observation_token to your own backend
+// Send only the opaque sealed_token to your own backend
 await fetch("/api/login", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ email, observation_token }),
+  body: JSON.stringify({ email, sealed_token }),
 });
 ```
 
 Using the CDN script tag directly:
 
 ```js
-const { observation_token } = await window.bp.seal({ action: "login" });
+const { sealed_token } = await window.bp.seal({ event_type: "login" });
 ```
 
 ## Server: typed evaluation, policies, evidence packs & webhook verification
@@ -71,16 +71,18 @@ const bloodprint = new Bloodprint({
 
 // Inline synchronous decision (Pro+) or headless signals-only enrichment (Free+)
 const result = await bloodprint.evaluate({
-  observation_token,
-  action: "payment",
+  sealed_token,
+  event_type: "payment",
   transaction: { amount_minor: 75000, currency: "USD" },
 });
 
 console.log(
   result.device.device_id,
   result.actor.kind,
+  result.actor.verification,
   result.decision.action,
-  result.decision.decision_confidence,
+  result.decision.risk_level,
+  result.decision.confidence,
 );
 
 // Verify incoming Webhook-Signature headers (asynchronous case/ops workflows)
@@ -118,8 +120,8 @@ Then point the browser collector at your first-party mount:
 ```ts
 import { bp } from "@hematype/bloodprint";
 
-const { observation_token } = await bp.seal({
-  action: "login",
+const { sealed_token } = await bp.seal({
+  event_type: "login",
   endpoint: "/_bp/collect",
 });
 ```

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-export type ActionKind =
+export type EventType =
   | "identify"
   | "login"
   | "signup"
@@ -164,8 +164,8 @@ export interface NetworkSignals {
 }
 
 export interface SignalPayload {
-  version: 2;
-  action: ActionKind;
+  version: 3;
+  event_type: EventType;
   device: DeviceSignals;
   browser: BrowserSignals;
   graphics: GraphicsSignals;
@@ -174,7 +174,7 @@ export interface SignalPayload {
 }
 
 export interface CollectOptions {
-  action?: ActionKind;
+  event_type?: EventType;
   /** Force a fresh probe pass instead of reusing cached static hardware/graphics signals. */
   fresh?: boolean;
 }
@@ -194,7 +194,7 @@ export interface SealOptions extends CollectOptions {
 }
 
 export interface SealResult {
-  observation_token: string;
+  sealed_token: string;
   expires_in: number;
   collect_ms: number;
 }
@@ -235,7 +235,7 @@ export type DecisionEffect = "allow" | "step_up" | "hold" | "block";
 
 export interface CustomPolicyRule {
   id: string;
-  journey?: ActionKind | "*";
+  event_type?: EventType | "*";
   actor_kind?:
     | "human"
     | "ai_agent"
@@ -271,9 +271,9 @@ export interface PolicyOptions {
 }
 
 export interface EvaluateInput {
-  observation_token?: string;
-  version?: 2;
-  action?: ActionKind;
+  sealed_token?: string;
+  version?: 3;
+  event_type?: EventType;
   now_unix?: number;
   device?: DeviceSignals;
   browser?: BrowserSignals;
@@ -291,7 +291,6 @@ export interface EvaluateInput {
 
 export interface DeviceSummary {
   device_id: string;
-  observation_id: string;
   credential_id?: string;
   persistence: "strong" | "moderate" | "edge_only";
   confidence: number;
@@ -323,7 +322,7 @@ export interface ActorSummary {
   is_bot: boolean;
   is_ai_agent: boolean;
   is_crawler: boolean;
-  identity_assurance:
+  verification:
     | "verified"
     | "observed"
     | "claimed"
@@ -339,29 +338,32 @@ export interface ActorSummary {
   signature_protocol?: string;
 }
 
-export interface RuntimeSummary {
-  environment: string;
+export interface EnvironmentSummary {
+  kind: string;
+  headless: boolean;
+  incognito: boolean;
   vm_or_emulator: boolean;
   software_rendering: boolean;
-  headless: boolean;
-  datacenter_origin: boolean;
+}
+
+export interface NetworkSummary {
+  country?: string;
+  as_org?: string;
   proxy_or_vpn: boolean;
   privacy_relay?: boolean;
+  datacenter_origin: boolean;
   timezone_mismatch: boolean;
-  incognito: boolean;
   mtls_verified: boolean;
   http_protocol?: string;
   tls_version?: string;
   tls_cipher?: string;
   tls_fingerprint?: string;
   client_rtt_ms?: number;
-  as_org?: string;
-  country?: string;
 }
 
-export interface TamperingSummary {
+export interface IntegritySummary {
   detected: boolean;
-  integrity_status:
+  status:
     | "consistent"
     | "inconsistent"
     | "restricted"
@@ -380,17 +382,18 @@ export interface BehavioralSummary {
 
 export interface DecisionResult {
   action: "allow" | "step_up" | "hold" | "block" | "none";
-  would_decide: "allow" | "step_up" | "hold" | "block" | null;
-  gated_from?: string;
+  recommended_action: "allow" | "step_up" | "hold" | "block" | null;
+  downgraded_from?: string;
+  confidence_gated?: boolean;
   shadow_mode: boolean;
   signals_only: boolean;
   policy_profile: string;
   risk_score: number | null;
-  risk_band: "low" | "moderate" | "elevated" | "high" | "critical" | null;
-  decision_confidence?: number;
+  risk_level: "low" | "moderate" | "elevated" | "high" | "critical" | null;
+  confidence?: number;
   false_positive_risk?: "low" | "moderate" | "elevated";
-  reasons: string[];
-  rule_hits: Array<{ rule_id: string; effect: string; reason: string }>;
+  reason_codes: string[];
+  matched_rules: Array<{ rule_id: string; effect: string; reason: string }>;
   factors: Array<{
     code: string;
     layer: string;
@@ -401,36 +404,36 @@ export interface DecisionResult {
 
 export interface DeviceHistory {
   device_id: string;
-  match_status: "exact_matched" | "fuzzy_matched" | "new_device";
-  drift_components: string[];
+  match_status: "exact" | "fuzzy" | "new";
+  changed_components: string[];
   visit_count: number;
   first_seen_at: number;
   first_seen_age_hours: number;
   returning: boolean;
 }
 
+export interface MandateSummary {
+  status: "verified" | "declared" | "unverified" | "invalid";
+  protocol: string | null;
+  issuer: string | null;
+}
+
 export interface EvaluationResponse {
   id: string;
+  event_id: string;
   plan: string;
-  transport_provenance:
-    | "first_party_proxy"
-    | "sealed_browser_receipt"
-    | "direct_request";
-  mandate_assurance?: "cryptographic" | "declared" | "unverified";
-  mandate_verification?: {
-    status: string;
-    protocol: string | null;
-    issuer: string | null;
-  };
-  version: 2;
+  signal_source: "first_party_proxy" | "browser_sdk" | "server_only";
+  mandate?: MandateSummary;
+  version: 3;
   engine: string;
   status: "complete" | "partial";
   degraded: string[];
-  action: string;
+  event_type: string;
   device: DeviceSummary;
   actor: ActorSummary;
-  runtime: RuntimeSummary;
-  tampering: TamperingSummary;
+  environment: EnvironmentSummary;
+  network: NetworkSummary;
+  integrity: IntegritySummary;
   behavioral: BehavioralSummary;
   decision: DecisionResult;
   device_history?: DeviceHistory;
@@ -467,18 +470,18 @@ export interface SimulatePolicyResponse {
 export interface EvaluationAuditRow {
   id: string;
   device_id: string;
-  action: string;
+  event_type: string;
   actor_kind: string;
   actor_name: string | null;
-  identity_assurance: string;
+  verification: string;
   risk_score: number;
   enforced_action: string;
-  would_decide: string;
+  recommended_action: string;
   shadow_mode: number;
   policy_profile: string;
-  gated_from: string | null;
-  reasons_json: string;
-  rule_hits_json: string;
+  downgraded_from: string | null;
+  reason_codes_json: string;
+  matched_rules_json: string;
   created_at: number;
 }
 

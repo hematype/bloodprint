@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 namespace bloodprint
 
-// Open-Core L2-L3 Public Identification (v2.4):
+// Open-Core L2-L3 Public Identification (v3):
 // - Pure-Blood browser, OS, and device-class parser
 // - Fast-path pre-filtered Public Bot, Crawler & Major AI Agent Registry
 // - Non-punitive baseline environment integrity observations
@@ -263,13 +263,13 @@ priv fn or_else_str(opt: Option<str>, fallback: str) -> Option<str> {
     if opt.is_some() { opt.clone() } else { .Some(fallback.clone()) }
 }
 
-/// Public open-core v2 identification entry point:
+/// Public open-core v3 identification entry point:
 /// Computes cookieless device_id + 6 component buckets + public bot/crawler/AI agent
 /// classification + baseline integrity observations. Zero stealth/behavioral/L5 logic.
-pub fn identify_v2(input: str) -> Option<str> {
+pub fn identify_v3(input: str) -> Option<str> {
     if input.len() == 0u64 || input.len() > MAX_IDENTIFY_INPUT_BYTES { return .None }
     let req: IdentifyRequest = std.json.decode(input) catch { std.json.Bad { .. } => return .None }
-    if req.version != 2u64 { return .None }
+    if req.version != 3u64 { return .None }
 
     let ua = ""
     let ch_ua = ""
@@ -302,6 +302,7 @@ pub fn identify_v2(input: str) -> Option<str> {
     let tls_fingerprint: Option<str> = .None
     let http_protocol: Option<str> = .None
     let tls_version: Option<str> = .None
+    let client_rtt_ms: Option<u64> = .None
     let as_org: Option<str> = .None
     let country: Option<str> = .None
     let foil_aap = false
@@ -320,6 +321,7 @@ pub fn identify_v2(input: str) -> Option<str> {
             else { n.tls_ciphers_sha1 }
         http_protocol = n.http_protocol
         tls_version = n.tls_version
+        client_rtt_ms = n.client_rtt_ms
         as_org = n.as_org
         country = n.country
         foil_aap = n.foil_aap_present ?? false
@@ -418,7 +420,7 @@ pub fn identify_v2(input: str) -> Option<str> {
     let actor = match match_public_actor(ua_l, sig_l, sig_agent) {
         .Some(m) => {
             let harness = if m.harness.is_some() { m.harness } else { detected_harness }
-            let assurance = if sig_verified || mtls_verified { "verified" } else { "claimed" }
+            let verification = if sig_verified || mtls_verified { "verified" } else { "claimed" }
             let proto: Option<str> = if mtls_verified && !sig_verified {
                 .Some("mtls_client_cert")
             } else if sig_verified {
@@ -431,7 +433,7 @@ pub fn identify_v2(input: str) -> Option<str> {
                 is_bot: true,
                 is_ai_agent: m.kind == "ai_agent",
                 is_crawler: m.kind == "crawler",
-                identity_assurance: assurance,
+                verification,
                 name: .Some(m.name),
                 provider: .Some(m.provider),
                 category: .Some(m.category),
@@ -446,7 +448,7 @@ pub fn identify_v2(input: str) -> Option<str> {
                     is_bot: true,
                     is_ai_agent: true,
                     is_crawler: false,
-                    identity_assurance: if sig_verified { "verified" } else { "claimed" },
+                    verification: if sig_verified { "verified" } else { "claimed" },
                     name: .Some("Foil AAP Agent"),
                     provider: .Some("Foil AAP"),
                     category: .Some("delegated_agent"),
@@ -466,7 +468,7 @@ pub fn identify_v2(input: str) -> Option<str> {
                     is_bot: true,
                     is_ai_agent: false,
                     is_crawler: false,
-                    identity_assurance: "spoofed",
+                    verification: "spoofed",
                     name: .Some(name),
                     provider: .None,
                     category: .Some("browser_automation"),
@@ -479,7 +481,7 @@ pub fn identify_v2(input: str) -> Option<str> {
                     is_bot: false,
                     is_ai_agent: false,
                     is_crawler: false,
-                    identity_assurance: if mtls_verified { "verified" } else if has_browser_probes { "observed" } else { "inferred" },
+                    verification: if mtls_verified { "verified" } else if has_browser_probes { "observed" } else { "inferred" },
                     name: .None,
                     provider: .None,
                     category: .Some("human_browser"),
@@ -492,7 +494,7 @@ pub fn identify_v2(input: str) -> Option<str> {
                     is_bot: false,
                     is_ai_agent: false,
                     is_crawler: false,
-                    identity_assurance: "unknown",
+                    verification: "unknown",
                     name: .None,
                     provider: .None,
                     category: .None,
@@ -503,7 +505,7 @@ pub fn identify_v2(input: str) -> Option<str> {
         }
     }
 
-    let environment = if actor.kind == "automation_bot" && actor.category == .Some("http_client") {
+    let env_kind = if actor.kind == "automation_bot" && actor.category == .Some("http_client") {
         "cli_runtime"
     } else if actor.harness == .Some("browserbase") || (headless && datacenter) {
         "cloud_browser"
@@ -515,9 +517,9 @@ pub fn identify_v2(input: str) -> Option<str> {
         "unknown"
     }
 
-    let final_class = if environment == "cloud_browser" { "cloud_browser" } else if environment == "cli_runtime" { "server" } else { device_class }
+    let final_class = if env_kind == "cloud_browser" { "cloud_browser" } else if env_kind == "cli_runtime" { "server" } else { device_class }
     let has_network = req.network.is_some()
-    let device = derive_device_identity(req, os, browser, final_class)
+    let derived = derive_device_identity(req, os, browser, final_class)
 
     let degraded: Vec<str> = []
     if !has_browser_probes { degraded.push("browser_collector_absent") }
@@ -525,25 +527,29 @@ pub fn identify_v2(input: str) -> Option<str> {
     let status = if degraded.is_empty() { "complete" } else { "partial" }
 
     .Some(std.json.encode(IdentifyReport {
+        event_id: derived.event_id,
         status,
         degraded,
-        device,
+        device: derived.device,
         actor,
-        runtime: RuntimeProfile {
-            environment,
+        environment: EnvironmentProfile {
+            kind: env_kind,
+            headless,
+            incognito,
             vm_or_emulator,
             software_rendering,
-            headless,
-            datacenter_origin: datacenter,
+        },
+        network: NetworkProfile {
+            country,
+            as_org,
             proxy_or_vpn,
+            datacenter_origin: datacenter,
             timezone_mismatch,
-            incognito,
             mtls_verified,
             http_protocol,
             tls_version,
             tls_fingerprint,
-            as_org,
-            country,
+            client_rtt_ms,
         },
         integrity: IntegritySummary {
             status: integrity_status,

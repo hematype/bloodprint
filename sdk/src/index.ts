@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Bloodprint thin browser signal collector & sealed observation helper.
+// Bloodprint thin browser signal collector & sealed token helper.
 import { ensureBehaviorListeners, summarizeBehavior } from "./behavior.ts";
 import {
   getStaticProbes,
@@ -40,7 +40,7 @@ export function warm(): void {
 }
 
 /**
- * Collect the version-2 Bloodprint signal payload.
+ * Collect the version-3 Bloodprint signal payload.
  * Static hardware/graphics probes are computed once per page load (with main-thread
  * frame yielding) and cached, so subsequent calls complete in sub-millisecond time.
  */
@@ -75,8 +75,8 @@ export async function collect(options?: CollectOptions): Promise<CollectResult> 
       : undefined;
 
   const payload: SignalPayload = {
-    version: 2,
-    action: options?.action || "identify",
+    version: 3,
+    event_type: options?.event_type || "identify",
     device: {
       platform: nav.platform || undefined,
       arch: snap.chArch,
@@ -153,9 +153,9 @@ export async function collect(options?: CollectOptions): Promise<CollectResult> 
 }
 
 /**
- * Collect signals and obtain a short-lived HMAC-sealed `observation_token` from
+ * Collect signals and obtain a short-lived HMAC-sealed `sealed_token` from
  * the Bloodprint edge endpoint (`POST /v1/collect`) in a single call.
- * Send the returned `observation_token` to your backend and pass it to `POST /v1/evaluate`.
+ * Send the returned `sealed_token` to your backend and pass it to `POST /v1/evaluate`.
  */
 export async function seal(options?: SealOptions): Promise<SealResult> {
   const { collect_ms, payload } = await collect(options);
@@ -191,14 +191,14 @@ export async function seal(options?: SealOptions): Promise<SealResult> {
       throw new Error(`Bloodprint collect failed (${resp.status}): ${code}`);
     }
     const data = (await resp.json()) as {
-      observation_token?: string;
+      sealed_token?: string;
       expires_in?: number;
     };
-    if (!data?.observation_token) {
-      throw new Error("Bloodprint collect returned no observation_token");
+    if (!data?.sealed_token) {
+      throw new Error("Bloodprint collect returned no sealed_token");
     }
     return {
-      observation_token: data.observation_token,
+      sealed_token: data.sealed_token,
       expires_in: typeof data.expires_in === "number" ? data.expires_in : 120,
       collect_ms,
     };
