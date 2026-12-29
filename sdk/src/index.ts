@@ -163,9 +163,10 @@ export async function seal(options?: SealOptions): Promise<SealResult> {
     : undefined;
 
   try {
+    // Use CORS-safelisted text/plain so cross-origin browsers skip the OPTIONS preflight RTT.
     const resp = await fetchFn(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
       body: JSON.stringify(payload),
       signal: controller?.signal,
     });

@@ -31,7 +31,7 @@ bloodprint_identify_v2(input_ptr: i32, input_len: i32, output_ptr: i32, output_c
 
 ## 3. TypeScript SDK & Non-Blocking Browser Collector
 
-Install `@hematype/bloodprint` or load the pre-warmed CDN bundle (`https://bloodprint.dev/bp.js`, or immutable `https://bloodprint.dev/bp/v2.js`):
+Install `@hematype/bloodprint` or load the pre-warmed CDN bundle (`https://bloodprint.dev/bp.js`, rolling v2 `https://bloodprint.dev/bp/v2.js`, or immutable `https://bloodprint.dev/bp/v2.2.2.js`):
 
 ```html
 <link rel="preconnect" href="https://bloodprint.dev" crossorigin>

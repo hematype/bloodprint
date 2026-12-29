@@ -20,10 +20,19 @@ Or drop the pre-warmed CDN bundle into HTML:
 <script async src="https://bloodprint.dev/bp.js"></script>
 ```
 
-For immutable 1-year edge caching, pin the major path:
+For rolling v2 caching or exact-version immutable caching with Subresource Integrity (SRI):
 
 ```html
+<!-- Rolling v2 (1h browser cache, 24h edge, 7d SWR) -->
 <script async src="https://bloodprint.dev/bp/v2.js"></script>
+
+<!-- Exact immutable version (1-year cache + SRI) -->
+<script
+  async
+  src="https://bloodprint.dev/bp/v2.2.2.js"
+  integrity="sha384-Sxvjxkfgce/96urQGD/Z4UtkX7FaE1CuK1kywFojyUOeyWkCjzMn/n4ChlqMKIgV"
+  crossorigin="anonymous"
+></script>
 ```
 
 ## Browser: one-line sealed observation
