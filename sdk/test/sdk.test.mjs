@@ -8,7 +8,7 @@ import {
   extractCfEdgeTelemetry,
   signEdgeTelemetry,
 } from "@hematype/bloodprint/cloudflare";
-import { bp, collect, resetCache, seal } from "../dist/index.mjs";
+import { bp, collect, preseal, resetCache, seal } from "../dist/index.mjs";
 import {
   Bloodprint,
   BloodprintError,
@@ -439,4 +439,30 @@ test("v3 probes report client_clock_unix, mountPath alias, JA4 signals, and serv
     "GET https://bloodprint.dev/v1/domains",
     "POST https://bloodprint.dev/v1/proxy-key",
   ]);
+});
+
+test("preseal() prefetches once, seal() consumes it once with zero network wait, and next seal() fetches fresh token", async () => {
+  resetCache();
+  let calls = 0;
+  const mockFetch = async () => {
+    calls++;
+    return Response.json({ sealed_token: `tok_${calls}`, expires_in: 120 });
+  };
+
+  const p1 = preseal({ event_type: "login", endpoint: "https://bloodprint.dev/v1/collect", fetch: mockFetch });
+  const p2 = preseal({ event_type: "login", endpoint: "https://bloodprint.dev/v1/collect", fetch: mockFetch });
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(calls, 1);
+  assert.equal(r1.sealed_token, "tok_1");
+  assert.equal(r2.sealed_token, "tok_1");
+
+  // Consuming via seal() returns the pre-sealed token with 0 extra fetches.
+  const consumed = await seal({ event_type: "login", endpoint: "https://bloodprint.dev/v1/collect", fetch: mockFetch });
+  assert.equal(calls, 1);
+  assert.equal(consumed.sealed_token, "tok_1");
+
+  // A subsequent seal() MUST fetch a fresh single-use token (never reusing tok_1).
+  const next = await seal({ event_type: "login", endpoint: "https://bloodprint.dev/v1/collect", fetch: mockFetch });
+  assert.equal(calls, 2);
+  assert.equal(next.sealed_token, "tok_2");
 });

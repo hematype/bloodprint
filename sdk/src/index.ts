@@ -50,7 +50,7 @@ export async function collect(options?: CollectOptions): Promise<CollectResult> 
   const t0 = now();
 
   ensureBehaviorListeners();
-  const snap = await getStaticProbes(Boolean(options?.fresh));
+  const snap = await getStaticProbes(Boolean(options?.fresh), true);
 
   const nav = (globalThis.navigator || {}) as Partial<NavigatorWithExtras>;
   const scr = (globalThis.screen || {}) as Partial<Screen>;
@@ -152,12 +152,21 @@ export async function collect(options?: CollectOptions): Promise<CollectResult> 
   return { collect_ms: elapsed, payload };
 }
 
-/**
- * Collect signals and obtain a short-lived HMAC-sealed `sealed_token` from
- * the Bloodprint edge endpoint (`POST /v1/collect`) in a single call.
- * Send the returned `sealed_token` to your backend and pass it to `POST /v1/evaluate`.
- */
-export async function seal(options?: SealOptions): Promise<SealResult> {
+interface PresealEntry {
+  promise: Promise<SealResult>;
+  expiresAtMs: number;
+}
+
+const PRESEAL_SAFETY_MARGIN_MS = 15_000;
+const presealCache = new Map<string, PresealEntry>();
+
+function presealKey(options?: SealOptions): string {
+  const endpoint = options?.endpoint ?? DEFAULT_COLLECT_ENDPOINT;
+  const eventType = options?.event_type || "identify";
+  return `${endpoint}|${eventType}`;
+}
+
+async function fetchSealedToken(options?: SealOptions): Promise<SealResult> {
   const { collect_ms, payload } = await collect(options);
   const endpoint = options?.endpoint ?? DEFAULT_COLLECT_ENDPOINT;
   const fetchFn = options?.fetch ?? globalThis.fetch;
@@ -207,8 +216,63 @@ export async function seal(options?: SealOptions): Promise<SealResult> {
   }
 }
 
-/** Clear the cached static probe snapshot (useful in tests or SPA hardware changes). */
+/**
+ * Pre-fetch a single-use `sealed_token` in the background (for example on form focus)
+ * so the subsequent `bp.seal()` call on form submit returns in ~0 ms with zero
+ * submit-time network wait. Tokens are strictly single-use and evicted on consumption.
+ */
+export function preseal(options?: SealOptions): Promise<SealResult> {
+  const key = presealKey(options);
+  const existing = presealCache.get(key);
+  if (existing && Date.now() + PRESEAL_SAFETY_MARGIN_MS < existing.expiresAtMs) {
+    return existing.promise;
+  }
+  const startedAt = Date.now();
+  const entry: PresealEntry = {
+    expiresAtMs: startedAt + 120_000,
+    promise: fetchSealedToken(options).then(
+      (res) => {
+        entry.expiresAtMs = startedAt + res.expires_in * 1000;
+        return res;
+      },
+      (err) => {
+        if (presealCache.get(key) === entry) presealCache.delete(key);
+        throw err;
+      },
+    ),
+  };
+  presealCache.set(key, entry);
+  return entry.promise;
+}
+
+/**
+ * Collect signals and obtain a short-lived HMAC-sealed `sealed_token` from
+ * the Bloodprint edge endpoint (`POST /v1/collect`) in a single call.
+ * Consumes a ready `preseal()` token in ~0 ms when available (strictly once).
+ */
+export async function seal(options?: SealOptions): Promise<SealResult> {
+  if (!options?.fresh) {
+    const key = presealKey(options);
+    const cached = presealCache.get(key);
+    if (cached && Date.now() + PRESEAL_SAFETY_MARGIN_MS < cached.expiresAtMs) {
+      // Delete synchronously before awaiting so concurrent seal() calls never share a nonce.
+      presealCache.delete(key);
+      try {
+        const res = await cached.promise;
+        if (Date.now() + PRESEAL_SAFETY_MARGIN_MS < cached.expiresAtMs) {
+          return res;
+        }
+      } catch {
+        // Fall through to fresh seal on preseal failure.
+      }
+    }
+  }
+  return fetchSealedToken(options);
+}
+
+/** Clear the cached static probe snapshot and any unused pre-sealed tokens. */
 export function resetCache(): void {
+  presealCache.clear();
   resetProbeCache();
 }
 
@@ -216,6 +280,7 @@ export function resetCache(): void {
 export const bp = {
   warm,
   collect,
+  preseal,
   seal,
   resetCache,
 } as const;

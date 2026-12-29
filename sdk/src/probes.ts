@@ -510,7 +510,7 @@ export interface StaticProbeSnapshot {
 let cachedStaticPromise: Promise<StaticProbeSnapshot> | null = null;
 let warmScheduled = false;
 
-async function runStaticProbes(): Promise<StaticProbeSnapshot> {
+async function runStaticProbes(urgent: boolean): Promise<StaticProbeSnapshot> {
   let tz: string | undefined;
   let calendar: string | undefined;
   let numberingSystem: string | undefined;
@@ -531,11 +531,11 @@ async function runStaticProbes(): Promise<StaticProbeSnapshot> {
     probeHighEntropyArch(),
   ]);
 
-  await yieldFrame();
+  if (!urgent) await yieldFrame();
   const canvas = probeCanvas();
-  await yieldFrame();
+  if (!urgent) await yieldFrame();
   const fonts = probeFonts();
-  await yieldFrame();
+  if (!urgent) await yieldFrame();
 
   const voices = probeVoices();
   const mathHash = probeMathHash();
@@ -559,9 +559,12 @@ async function runStaticProbes(): Promise<StaticProbeSnapshot> {
   };
 }
 
-export async function getStaticProbes(fresh = false): Promise<StaticProbeSnapshot> {
+export async function getStaticProbes(
+  fresh = false,
+  urgent = false,
+): Promise<StaticProbeSnapshot> {
   if (fresh || !cachedStaticPromise) {
-    cachedStaticPromise = runStaticProbes();
+    cachedStaticPromise = runStaticProbes(urgent);
   }
   return cachedStaticPromise;
 }
@@ -570,7 +573,7 @@ export function scheduleIdleWarm(): void {
   if (warmScheduled || cachedStaticPromise) return;
   warmScheduled = true;
   const run = () => {
-    void getStaticProbes(false);
+    void getStaticProbes(false, false);
   };
   if (typeof g.requestIdleCallback === "function") {
     g.requestIdleCallback(run, { timeout: 1200 });
