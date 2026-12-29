@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "browser": {
+    "user_agent": "Mozilla/5.0 (compatible; ChatGPT-Operator/1.0; +https://openai.com/operator)"
+  },
+  "network": {
+    "http_protocol": "HTTP/3",
+    "tls_version": "TLSv1.3",
+    "signature_agent": "https://chatgpt.com",
+    "signature_verified": true,
+    "signature_protocol": "visa_tap"
+  }
+}

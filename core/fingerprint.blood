@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+namespace bloodprint
+
+// Pure Blood SHA-256 and drift-tolerant multi-bucket cookieless device ID derivation.
+// Zero external dependencies; deterministic across native and WebAssembly targets.
+//
+// Design invariants:
+// - `device_id` excludes volatile signals (cookies, IP, viewport, browser zoom DPR,
+//   DST-sensitive timezone_offset_min, and randomized/unstable canvas).
+// - `observation_id` captures the exact full observation including volatile diagnostics.
+// - `credential_id` binds a host-verified mTLS client certificate SHA-256 fingerprint.
+// - Six independent component bucket hashes enable server-side fuzzy matching across
+//   single-component drift (e.g. browser update, monitor docking, GPU driver patch).
+
+priv const SHA256_K: [u32; 64] = [
+    0x428a2f98u32, 0x71374491u32, 0xb5c0fbcfu32, 0xe9b5dba5u32,
+    0x3956c25bu32, 0x59f111f1u32, 0x923f82a4u32, 0xab1c5ed5u32,
+    0xd807aa98u32, 0x12835b01u32, 0x243185beu32, 0x550c7dc3u32,
+    0x72be5d74u32, 0x80deb1feu32, 0x9bdc06a7u32, 0xc19bf174u32,
+    0xe49b69c1u32, 0xefbe4786u32, 0x0fc19dc6u32, 0x240ca1ccu32,
+    0x2de92c6fu32, 0x4a7484aau32, 0x5cb0a9dcu32, 0x76f988dau32,
+    0x983e5152u32, 0xa831c66du32, 0xb00327c8u32, 0xbf597fc7u32,
+    0xc6e00bf3u32, 0xd5a79147u32, 0x06ca6351u32, 0x14292967u32,
+    0x27b70a85u32, 0x2e1b2138u32, 0x4d2c6dfcu32, 0x53380d13u32,
+    0x650a7354u32, 0x766a0abbu32, 0x81c2c92eu32, 0x92722c85u32,
+    0xa2bfe8a1u32, 0xa81a664bu32, 0xc24b8b70u32, 0xc76c51a3u32,
+    0xd192e819u32, 0xd6990624u32, 0xf40e3585u32, 0x106aa070u32,
+    0x19a4c116u32, 0x1e376c08u32, 0x2748774cu32, 0x34b0bcb5u32,
+    0x391c0cb3u32, 0x4ed8aa4au32, 0x5b9cca4fu32, 0x682e6ff3u32,
+    0x748f82eeu32, 0x78a5636fu32, 0x84c87814u32, 0x8cc70208u32,
+    0x90befffau32, 0xa4506cebu32, 0xbef9a3f7u32, 0xc67178f2u32,
+]
+
+@overflow(wrap)
+priv fn rotr32(x: u32, n: u32) -> u32 {
+    (x >> n) | (x << (32u32 - n))
+}
+
+@overflow(wrap)
+priv fn sha256_bytes(data: [u8]) -> [u8; 32] {
+    let h: [u32; 8] = [
+        0x6a09e667u32, 0xbb67ae85u32, 0x3c6ef372u32, 0xa54ff53au32,
+        0x510e527fu32, 0x9b05688cu32, 0x1f83d9abu32, 0x5be0cd19u32,
+    ]
+    let total_len: u64 = data.len()
+    let bit_len: u64 = total_len * 8u64
+
+    let rem: u64 = (total_len + 9u64) % 64u64
+    let pad_zeros: u64 = if rem == 0u64 { 0u64 } else { 64u64 - rem }
+    let padded_len: u64 = total_len + 1u64 + pad_zeros + 8u64
+    let buf = Vec.with_capacity<u8>(padded_len)
+    for i in 0..total_len { buf.push(data[i]) }
+    buf.push(0x80u8)
+    for _ in 0..pad_zeros { buf.push(0u8) }
+    buf.push(((bit_len >> 56u64) & 0xffu64).to_u8())
+    buf.push(((bit_len >> 48u64) & 0xffu64).to_u8())
+    buf.push(((bit_len >> 40u64) & 0xffu64).to_u8())
+    buf.push(((bit_len >> 32u64) & 0xffu64).to_u8())
+    buf.push(((bit_len >> 24u64) & 0xffu64).to_u8())
+    buf.push(((bit_len >> 16u64) & 0xffu64).to_u8())
+    buf.push(((bit_len >> 8u64) & 0xffu64).to_u8())
+    buf.push((bit_len & 0xffu64).to_u8())
+
+    let blocks: u64 = padded_len / 64u64
+    let w: [u32; 64] = [0u32; 64]
+
+    for b in 0..blocks {
+        let base: u64 = b * 64u64
+        for i in 0u64..16u64 {
+            let off: u64 = base + i * 4u64
+            w[i] = (buf[off].to_u32() << 24u32)
+                | (buf[off + 1u64].to_u32() << 16u32)
+                | (buf[off + 2u64].to_u32() << 8u32)
+                | buf[off + 3u64].to_u32()
+        }
+        for i in 16u64..64u64 {
+            let s0: u32 = rotr32(w[i - 15u64], 7u32) ^ rotr32(w[i - 15u64], 18u32) ^ (w[i - 15u64] >> 3u32)
+            let s1: u32 = rotr32(w[i - 2u64], 17u32) ^ rotr32(w[i - 2u64], 19u32) ^ (w[i - 2u64] >> 10u32)
+            w[i] = w[i - 16u64] + s0 + w[i - 7u64] + s1
+        }
+
+        let a: u32 = h[0]
+        let b0: u32 = h[1]
+        let c: u32 = h[2]
+        let d: u32 = h[3]
+        let e: u32 = h[4]
+        let f: u32 = h[5]
+        let g: u32 = h[6]
+        let hh: u32 = h[7]
+
+        for i in 0u64..64u64 {
+            let s1: u32 = rotr32(e, 6u32) ^ rotr32(e, 11u32) ^ rotr32(e, 25u32)
+            let ch: u32 = (e & f) ^ ((e ^ 0xffffffffu32) & g)
+            let temp1: u32 = hh + s1 + ch + SHA256_K[i] + w[i]
+            let s0: u32 = rotr32(a, 2u32) ^ rotr32(a, 13u32) ^ rotr32(a, 22u32)
+            let maj: u32 = (a & b0) ^ (a & c) ^ (b0 & c)
+            let temp2: u32 = s0 + maj
+
+            hh = g
+            g = f
+            f = e
+            e = d + temp1
+            d = c
+            c = b0
+            b0 = a
+            a = temp1 + temp2
+        }
+
+        h[0] = h[0] + a
+        h[1] = h[1] + b0
+        h[2] = h[2] + c
+        h[3] = h[3] + d
+        h[4] = h[4] + e
+        h[5] = h[5] + f
+        h[6] = h[6] + g
+        h[7] = h[7] + hh
+    }
+
+    let out: [u8; 32] = [0u8; 32]
+    for i in 0u64..8u64 {
+        let word: u32 = h[i]
+        out[i * 4u64] = ((word >> 24u32) & 0xffu32).to_u8()
+        out[i * 4u64 + 1u64] = ((word >> 16u32) & 0xffu32).to_u8()
+        out[i * 4u64 + 2u64] = ((word >> 8u32) & 0xffu32).to_u8()
+        out[i * 4u64 + 3u64] = (word & 0xffu32).to_u8()
+    }
+    out
+}
+
+priv fn hex_nibble(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 87u8 + n }
+}
+
+priv fn hex_digest(digest: [u8; 32], hex_chars: u64, prefix: str) -> str {
+    let cap = if hex_chars > 64u64 { 64u64 } else { hex_chars }
+    let out = std.bytes.Bytes.with_capacity(prefix.len() + cap)
+    out.push_str(prefix)
+    for i in 0..cap {
+        let byte = digest[i / 2u64]
+        let nib = if (i % 2u64) == 0u64 { (byte >> 4u8) & 0x0fu8 } else { byte & 0x0fu8 }
+        out.push_byte(hex_nibble(nib))
+    }
+    out.to_str() catch { std.Malformed { .. } => "0" }
+}
+
+/// Compute lowercase hex SHA-256 of a UTF-8 string.
+pub fn sha256_hex(input: str) -> str {
+    let raw = std.bytes.of_str(input)
+    let digest = sha256_bytes(raw.view_of())
+    hex_digest(digest, 64u64, "")
+}
+
+/// Compute a prefixed truncated SHA-256 digest over raw bytes (`hex_chars` <= 64).
+pub fn short_hash_bytes(prefix: str, data: [u8], hex_chars: u64) -> str {
+    let digest = sha256_bytes(data)
+    hex_digest(digest, hex_chars, prefix)
+}
+
+/// Compute a prefixed truncated SHA-256 digest (`hex_chars` must be <= 64).
+pub fn short_hash(prefix: str, input: str, hex_chars: u64) -> str {
+    let raw = std.bytes.of_str(input)
+    short_hash_bytes(prefix, raw.view_of(), hex_chars)
+}
+
+priv fn push_lower_trimmed(mut out: std.bytes.Bytes, s: str) -> bool {
+    let t = s.trim()
+    if t.is_empty() { return false }
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    true
+}
+
+priv fn push_field(mut out: std.bytes.Bytes, key: str, val: Option<str>) -> bool {
+    let .Some(v) = val else { return false }
+    let t = v.trim()
+    if t.is_empty() { return false }
+    out.push_str(key)
+    out.push_byte(61u8) // '='
+    let _ = push_lower_trimmed(mut out, t)
+    out.push_byte(10u8) // '\n'
+    true
+}
+
+priv fn push_u64_field(mut out: std.bytes.Bytes, key: str, val: Option<u64>) -> bool {
+    let .Some(v) = val else { return false }
+    out.push_str(key)
+    out.push_byte(61u8)
+    out.push_u64(v)
+    out.push_byte(10u8)
+    true
+}
+
+priv fn push_i64_field(mut out: std.bytes.Bytes, key: str, val: Option<i64>) -> bool {
+    let .Some(v) = val else { return false }
+    out.push_str(key)
+    out.push_byte(61u8)
+    out.push_i64(v)
+    out.push_byte(10u8)
+    true
+}
+
+/// Derive a drift-resistant cookieless persistent `device_id`, exact `observation_id`,
+/// optional mTLS `credential_id`, and 6 independent component hashes.
+pub fn derive_device_identity(
+    req: IdentifyRequest,
+    os_name: str,
+    browser_family: str,
+    device_class: str,
+) -> DeviceIdentity {
+    // 1. Hardware bucket: platform, arch, CPU cores, memory, touch, color depth.
+    // Deliberately excludes DPR (changes on zoom) and screen dimensions (change when docking).
+    let hw = std.bytes.Bytes.with_capacity(256u64)
+    let hw_count: u64 = 0u64
+    let vol = std.bytes.Bytes.with_capacity(128u64)
+
+    if req.device.clone() is .Some(d) {
+        if push_field(mut hw, "platform", d.platform) { hw_count = hw_count + 1u64 }
+        if push_field(mut hw, "arch", d.arch) { hw_count = hw_count + 1u64 }
+        if push_u64_field(mut hw, "cores", d.hardware_concurrency) { hw_count = hw_count + 1u64 }
+        if push_u64_field(mut hw, "mem", d.device_memory_gb) { hw_count = hw_count + 1u64 }
+        if push_u64_field(mut hw, "touch", d.max_touch_points) { hw_count = hw_count + 1u64 }
+        if push_u64_field(mut hw, "cd", d.color_depth) { hw_count = hw_count + 1u64 }
+        if push_field(mut hw, "gamut", d.color_gamut) { hw_count = hw_count + 1u64 }
+        // Volatile display diagnostics go into observation_id only.
+        let _ = push_u64_field(mut vol, "sw", d.screen_width)
+        let _ = push_u64_field(mut vol, "sh", d.screen_height)
+        let _ = push_u64_field(mut vol, "dpr", d.pixel_ratio_x100)
+        let _ = push_field(mut vol, "ptr", d.pointer_type)
+        let _ = push_field(mut vol, "hdr", d.dynamic_range)
+    }
+
+    // 2. GPU / Graphics capabilities bucket (highly stable across sessions & browser updates).
+    let gfx = std.bytes.Bytes.with_capacity(256u64)
+    let gfx_count: u64 = 0u64
+    // 3. Render bucket (canvas geometry, audio, fonts — excluded if canvas_unstable).
+    let ren = std.bytes.Bytes.with_capacity(256u64)
+    let ren_count: u64 = 0u64
+
+    if req.graphics.clone() is .Some(g) {
+        if push_field(mut gfx, "glv", g.webgl_vendor) { gfx_count = gfx_count + 1u64 }
+        if push_field(mut gfx, "glr", g.webgl_renderer) { gfx_count = gfx_count + 1u64 }
+        if push_field(mut gfx, "glcaps", g.webgl_caps_hash) { gfx_count = gfx_count + 1u64 }
+        if push_field(mut gfx, "gpuv", g.webgpu_vendor) { gfx_count = gfx_count + 1u64 }
+        if push_field(mut gfx, "gpua", g.webgpu_arch) { gfx_count = gfx_count + 1u64 }
+        if push_field(mut gfx, "gpul", g.webgpu_limits_hash) { gfx_count = gfx_count + 1u64 }
+
+        let canvas_unstable = g.canvas_unstable ?? false
+        if !canvas_unstable {
+            if g.canvas_geometry_hash.is_some() {
+                if push_field(mut ren, "cgeom", g.canvas_geometry_hash) { ren_count = ren_count + 1u64 }
+            } else if push_field(mut ren, "canvas", g.canvas_hash) {
+                ren_count = ren_count + 1u64
+            }
+        }
+        let _ = push_field(mut vol, "ctext", g.canvas_hash)
+        if push_field(mut ren, "audio", g.audio_hash) { ren_count = ren_count + 1u64 }
+        if push_field(mut ren, "fonts", g.fonts_hash) { ren_count = ren_count + 1u64 }
+        if push_u64_field(mut ren, "fcount", g.font_count) { ren_count = ren_count + 1u64 }
+    }
+
+    // 4. Locale bucket: IANA timezone, language, calendar, numbering system.
+    // Deliberately excludes timezone_offset_min so Daylight Saving Time transitions do not drift ID!
+    let loc = std.bytes.Bytes.with_capacity(128u64)
+    let loc_count: u64 = 0u64
+    // 5. Browser engine bucket: OS + browser family + JS math engine signature.
+    let brw = std.bytes.Bytes.with_capacity(128u64)
+    let brw_count: u64 = 0u64
+    if os_name != "Unknown" {
+        brw.push_str("os=")
+        brw.push_str(os_name)
+        brw.push_byte(10u8)
+        brw_count = brw_count + 1u64
+    }
+    if browser_family != "Unknown" {
+        brw.push_str("brw=")
+        brw.push_str(browser_family)
+        brw.push_byte(10u8)
+        brw_count = brw_count + 1u64
+    }
+
+    if req.browser.clone() is .Some(b) {
+        if push_field(mut loc, "tz", b.timezone) { loc_count = loc_count + 1u64 }
+        if push_field(mut loc, "lang", b.language) { loc_count = loc_count + 1u64 }
+        if push_field(mut loc, "cal", b.calendar) { loc_count = loc_count + 1u64 }
+        if push_field(mut loc, "num", b.numbering_system) { loc_count = loc_count + 1u64 }
+        if push_field(mut loc, "voices", b.voices_hash) { loc_count = loc_count + 1u64 }
+        if push_field(mut brw, "math", b.math_hash) { brw_count = brw_count + 1u64 }
+        let _ = push_i64_field(mut vol, "tzo", b.timezone_offset_min)
+    }
+
+    // 6. Network / TLS transport bucket (outside persistent device_id so VPN/Wi-Fi switches keep ID).
+    let net = std.bytes.Bytes.with_capacity(256u64)
+    let net_count: u64 = 0u64
+    let credential_id: Option<str> = .None
+    if req.network.clone() is .Some(n) {
+        if push_field(mut net, "proto", n.http_protocol) { net_count = net_count + 1u64 }
+        if push_field(mut net, "tls", n.tls_version) { net_count = net_count + 1u64 }
+        if push_field(mut net, "cipher", n.tls_cipher) { net_count = net_count + 1u64 }
+        if push_field(mut net, "csha1", n.tls_ciphers_sha1) { net_count = net_count + 1u64 }
+        if push_field(mut net, "esha1", n.tls_extensions_sha1) { net_count = net_count + 1u64 }
+        if push_field(mut net, "kex", n.tls_kex_group) { net_count = net_count + 1u64 }
+        if push_field(mut net, "ja4", n.ja4_hash) { net_count = net_count + 1u64 }
+        if push_field(mut net, "ja3", n.ja3_hash) { net_count = net_count + 1u64 }
+        if push_u64_field(mut net, "asn", n.asn) { net_count = net_count + 1u64 }
+        if n.mtls_verified is .Some(true) {
+            if n.mtls_cert_sha256 is .Some(fp) {
+                if !fp.trim().is_empty() {
+                    credential_id = .Some(short_hash("bp_cred_", fp.trim(), 24u64))
+                }
+            }
+        }
+    }
+
+    let hw_hash: Option<str> = if hw_count > 0u64 { .Some(short_hash_bytes("hw_", hw.view_of(), 16u64)) } else { .None }
+    let gfx_hash: Option<str> = if gfx_count > 0u64 { .Some(short_hash_bytes("gx_", gfx.view_of(), 16u64)) } else { .None }
+    let ren_hash: Option<str> = if ren_count > 0u64 { .Some(short_hash_bytes("rn_", ren.view_of(), 16u64)) } else { .None }
+    let loc_hash: Option<str> = if loc_count > 0u64 { .Some(short_hash_bytes("lc_", loc.view_of(), 16u64)) } else { .None }
+    let brw_hash: Option<str> = if brw_count > 0u64 { .Some(short_hash_bytes("bw_", brw.view_of(), 16u64)) } else { .None }
+    let net_hash: Option<str> = if net_count > 0u64 { .Some(short_hash_bytes("nw_", net.view_of(), 16u64)) } else { .None }
+
+    let total_client_signals: u64 = hw_count + gfx_count + ren_count + loc_count
+    let seed = std.bytes.Bytes.with_capacity(512u64)
+    seed.push_str("bp:v2.1\n")
+    seed.push_str("os=")
+    seed.push_str(os_name)
+    seed.push_str("\nbrowser=")
+    seed.push_str(browser_family)
+    seed.push_str("\nclass=")
+    seed.push_str(device_class)
+    seed.push_byte(10u8)
+
+    let (prefix, persistence, coverage) = if (gfx_count + ren_count) >= 2u64 && hw_count >= 2u64 {
+        seed.push_bytes(hw.view_of())
+        seed.push_bytes(gfx.view_of())
+        seed.push_bytes(ren.view_of())
+        seed.push_bytes(loc.view_of())
+        let bonus: u64 = std.num.min(total_client_signals, 14u64) * 2u64
+        let cov: u64 = std.num.min(71u64 + bonus, 99u64)
+        ("bp_dev_", "strong", cov)
+    } else if total_client_signals >= 2u64 {
+        seed.push_bytes(hw.view_of())
+        seed.push_bytes(gfx.view_of())
+        seed.push_bytes(ren.view_of())
+        seed.push_bytes(loc.view_of())
+        let cov: u64 = std.num.min(44u64 + total_client_signals * 5u64, 78u64)
+        ("bp_dev_", "moderate", cov)
+    } else {
+        if req.browser.clone() is .Some(b) {
+            let _ = push_field(mut seed, "ua", b.user_agent)
+            let _ = push_field(mut seed, "ch_ua", b.ch_ua)
+            let _ = push_field(mut seed, "ch_plat", b.ch_platform)
+        }
+        seed.push_bytes(net.view_of())
+        let cov: u64 = if net_count >= 3u64 { 38u64 } else if net_count >= 1u64 { 26u64 } else { 12u64 }
+        ("bp_edge_", "edge_only", cov)
+    }
+
+    let device_id = short_hash_bytes(prefix, seed.view_of(), 24u64)
+
+    // Observation ID includes volatile display/network/DST diagnostics for auditability.
+    let obs = std.bytes.Bytes.with_capacity(640u64)
+    obs.push_bytes(seed.view_of())
+    obs.push_bytes(vol.view_of())
+    obs.push_bytes(net.view_of())
+    let observation_id = short_hash_bytes("bp_obs_", obs.view_of(), 24u64)
+
+    let incognito_resilient = persistence == "strong"
+    DeviceIdentity {
+        device_id,
+        observation_id,
+        credential_id,
+        persistence,
+        signal_coverage: coverage,
+        cookieless: true,
+        incognito_resilient,
+        os: os_name.clone(),
+        browser: browser_family.clone(),
+        device_class: device_class.clone(),
+        signal_count: total_client_signals + net_count,
+        components: DeviceComponents {
+            hardware: hw_hash,
+            graphics: gfx_hash,
+            render: ren_hash,
+            locale: loc_hash,
+            browser: brw_hash,
+            network: net_hash,
+        },
+    }
+}

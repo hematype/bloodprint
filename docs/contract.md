@@ -1,87 +1,23 @@
-# Bloodprint JSON v1
+# Bloodprint Open-Core Signal Contract (v2)
 
-Use `observe` to inspect the local process. Use `assess` to explain an action. Both commands run offline and print one JSON line on success. Treat any report you receive from elsewhere as an unsigned claim.
+Bloodprint open-core evaluates structured L1–L3 device, browser, graphics, automation, and network signals into a deterministic local identification report:
 
-## Observe the local process
+- **Cookieless local `device_id`** (`bp_dev_*` when hardware/graphics signals are present; `bp_edge_*` for HTTP-edge-only requests), exact `observation_id`, optional mTLS `credential_id`, and 5 drift-tolerant component buckets (`hardware`, `graphics`, `render`, `locale`, `browser`).
+- **Public actor classification** (`human`, `ai_agent`, `crawler`, `automation_bot`, `monitoring`, `unknown`) with exact agent/crawler/harness identification and `identity_assurance` (`verified`, `observed`, `claimed`, `inferred`, `spoofed`, `unknown`).
+- **Non-punitive integrity observations** (`consistent`, `inconsistent`, `restricted`, `unavailable`) separating privacy randomization and software rendering from deterministic mismatches.
 
-```sh
-build/bloodprint observe
-```
+Risk scoring, stealth/behavioral/scam heuristics, cross-session fuzzy device stitching, custom policies, agent mandate enforcement, shadow mode, and webhooks are server-side commercial capabilities hosted at [bloodprint.dev](https://bloodprint.dev/).
 
-One run on an Apple silicon Mac with redirected streams produced this report.
-
-```json
-{"version":1,"observed":{"os":"macos","arch":"aarch64","terminal":{"stdin":false,"stdout":false,"stderr":false}},"claimed":{},"unknown":["browser","agent","harness"]}
-```
-
-- `os` names the build target. `arch` names the CPU architecture the OS reports to the process. An unrecognized architecture appears in `unknown` instead.
-- Each `terminal` flag says whether that stream connects to a terminal. Redirected streams can belong to people, scripts or agents.
-- The command reads no standard input or environment variables. It cannot identify a physical device, browser, agent or harness.
-
-An observation has no action. Passing it directly to `assess` fails. If you send a local fact to another process, treat it there as a claim.
-
-## Assess one action
-
-Pass one UTF-8 JSON object of at most 4096 bytes on standard input. Whitespace counts toward the limit. Reject unknown keys, duplicate keys, extra documents and unsupported versions. For optional fields, omission and JSON `null` both mean unknown.
+## Identify a v2 signal payload
 
 ```sh
-build/bloodprint assess < fixtures/payment.json
+build/bloodprint identify < fixtures/identify-agent.json
 ```
 
-```json
-{
-  "version": 1,
-  "action": "payment",
-  "amount_minor": 75000,
-  "currency": "USD",
-  "claimed_limit_minor": 50000,
-  "device": "server",
-  "agent": "purchasing-agent",
-  "harness": "build-runner"
-}
-```
+Pass one UTF-8 JSON object up to **65,536 bytes** on standard input with `"version": 2`.
 
-| Field | Accepted value |
-| --- | --- |
-| `version` | Integer `1` |
-| `action` | `login` or `payment` |
-| `amount_minor` | Required for payment. Integer from 1 through 9007199254740991 in the currency’s minor units. |
-| `currency` | Required for payment. Three uppercase ASCII letters. The host must check that the currency exists. |
-| `claimed_limit_minor` | Optional payment ceiling in the same units. Integer from 0 through 9007199254740991. |
-| `device`, `browser` | Optional device class and browser family labels, such as `phone` and `Safari`. |
-| `agent`, `harness` | Optional agent and execution environment labels. |
-| `webdriver` | Optional boolean claim about browser automation. A false value gives no assurance of human control. |
+> **Trust boundary:** Set `network.signature_verified = true` and `network.mtls_verified = true` **only** inside your trusted backend after cryptographically verifying HTTP Message Signatures (RFC 9421 / Web Bot Auth / Visa TAP) or edge mTLS certificates. Never trust client-supplied verification flags.
 
-Use 1 to 32 ASCII letters, digits, periods, underscores or hyphens per label. Omit all payment values for login.
+## Legacy v1 compatibility
 
-```sh
-printf '%s\n' '{"version":1,"action":"login","browser":"Safari","webdriver":true}' | build/bloodprint assess
-```
-
-Expect `challenge` with `login_unsubstantiated` and `webdriver_declared`. Bloodprint does not inspect a browser or infer who operates it.
-
-## Read a report
-
-Every report has `version: 1`, `advisory: true`, the requested action, a decision and an array of reason codes. Payments also echo the requested amount and currency. These describe the input only.
-
-- `claimed` contains the supplied labels, WebDriver flag and any claimed ceiling as `limit_minor`.
-- `unknown` lists missing client details and, for payments, any missing independent ceiling as `verified_limit_minor`.
-- `substantiated` is empty for the CLI and Wasm. Only a [trusted Blood caller](integration.md#compare-an-independent-limit) can supply an external ceiling.
-
-Every payment requires approval. Every login requires a challenge. Reason codes explain the evidence available for that recommendation. Match codes by value and ignore their order.
-
-| Stable v1 code | Meaning |
-| --- | --- |
-| `claimed_limit_exceeded` | The amount exceeds the caller’s stated ceiling. |
-| `limit_unsubstantiated` | No usable external ceiling applies. |
-| `login_unsubstantiated` | The report contains no proof of authentication. |
-| `agent_context_declared` | The caller named an agent or harness. |
-| `webdriver_declared` | The caller reported WebDriver activity. |
-| `limit_expired` | The host clock reached or passed the external ceiling’s expiry. |
-| `currency_mismatch` | The external ceiling uses another currency. |
-| `verified_limit_exceeded` | The amount exceeds the ceiling from the host verifier. |
-| `within_verified_limit` | The amount is at or below that ceiling. Approval still applies. |
-
-## Handle errors
-
-Exit code 2 means invalid input or usage. Exit code 1 means an I/O error. Discard output after any error. On success, exit code 0 means only that the command completed. Never interpret an error, absent report or unknown decision as permission.
+`bloodprint assess` and `bloodprint_assess_v1` remain supported unchanged for v1 payloads (`version: 1`, up to 4096 bytes).

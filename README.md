@@ -3,56 +3,57 @@
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE-MIT)
 [![Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE-APACHE)
 
-Bloodprint explains the evidence behind a login or payment. It runs offline as a Blood library, a native CLI or a WebAssembly module. The client needs no JavaScript, account or network access.
+**Sub-millisecond open-source cookieless Device ID, Public Bot/Crawler/AI Agent Detection, and Open Signal Standard — written in [Blood](https://blood-lang.org/), compiled to native and zero-import WebAssembly.**
 
-An agent asks to spend **75000 USD minor units** ($750.00). It reports a spending limit of **50000** ($500.00). Bloodprint recommends `require_approval` and explains both gaps.
+Bloodprint is the open-core identification and signal engine behind [bloodprint.dev](https://bloodprint.dev/):
 
-- `claimed_limit_exceeded` means the request exceeds even the agent’s own stated limit.
-- `limit_unsubstantiated` means no independent source confirmed the limit.
+1. **Local Cookieless Device ID (L2)** — Pure-Blood SHA-256 `device_id` (`bp_dev_*`), exact `observation_id`, optional mTLS `credential_id`, and 5 drift-tolerant family buckets (`hardware`, `graphics`, `render`, `locale`, `browser`). Excludes cookies, IP addresses, browser zoom DPR, and DST-sensitive timezone offsets.
+2. **Public Bot, Crawler & 2026 AI Agent Detection (L3)** — Fast deterministic classification for browsers, OS, search/preview crawlers (`Googlebot`, `Bingbot`, `Applebot`), standard headless frameworks (`Playwright`, `Puppeteer`, `Selenium`, `HeadlessChrome`, `curl`), and the public 2026 AI Agent Registry (`ChatGPT Agent` / `Signature-Agent: https://chatgpt.com`, `Claude-Agent`, `Claude-User`, `Google-Agent`, `Perplexity-User`, `MistralAI-User`, `Meta ExternalFetcher`, `Amazonbot`, `Browserbase`, `Skydive`). Clearly distinguishes `verified` cryptographic signatures from `claimed`, `inferred`, and `spoofed` identities.
+3. **Non-Punitive Integrity Observations** — Separates `restricted` privacy randomization (e.g., Brave canvas noise) and `software_rendering` from deterministic mismatches (`ua_platform_mismatch`, `worker_navigator_mismatch`, `timezone_geo_mismatch`).
+4. **Open Signal Schema & Thin Browser Collector** — [`browser/bloodprint.js`](browser/bloodprint.js) captures raw hardware, WebGL2 capability, canvas geometry/repeatability, audio, batched font metric, CSS/Intl, Dedicated-Worker, and raw interaction telemetry with zero classification or scoring logic in JavaScript.
 
-Raising the claim to 100000 removes the first reason. Approval still applies.
+> **Looking for server-side L4/L5 risk scoring, stealth/behavioral/scam detection, fuzzy cross-session device persistence, custom per-journey policies, AI agent mandates, 30-day shadow mode, and conditional signed webhooks?** Those proprietary server-side capabilities are hosted on [Hematype / Bloodprint Cloud](https://bloodprint.dev/pricing/) so scoring weights and anti-evasion heuristics stay protected server-side.
 
-## Try the examples
+## Quick start (CLI & Benchmark)
 
-Install [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and Clang 16 or later. Keep the compiler beside its matching `std-store`. Run these commands from the repository root on macOS or Linux.
+Requires [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and Clang 16+.
 
 ```sh
 mkdir -p build
-blood build bpcli.main -o build/bloodprint
+blood build bpcli.main --release -o build/bloodprint
+
+# Run 1,000 in-process v2 identifications
+build/bloodprint bench
+
+# Identify a JSON v2 signal payload
+build/bloodprint identify < fixtures/identify-agent.json
+
+# Inspect local process environment
 build/bloodprint observe
-build/bloodprint assess < fixtures/payment.json
-build/bloodprint assess < fixtures/login.json
 ```
 
-1. Inspect the [local observations](docs/contract.md#observe-the-local-process) for this process.
-2. Compare the payment result with the [approval report](fixtures/payment.report.json).
-3. Check the [login report](fixtures/login.report.json) for `challenge`. A browser name and device description cannot authenticate the person or agent behind the request.
+## Build standalone WebAssembly (zero imports)
 
-**Exit status 0 means the CLI printed a result.** Bloodprint never authorizes a login, moves money or identifies a human. Your application owns verification, approval and enforcement.
+```sh
+export PATH=/opt/homebrew/opt/lld@22/bin:/opt/homebrew/opt/llvm@22/bin:$PATH
+blood build bpwasm --release --opt=s --target wasm32-unknown-unknown --emit cdylib -o build/bloodprint.wasm
+```
 
-## Integrate Bloodprint
+Exports:
+- `bloodprint_identify_v2(input_ptr, input_len, output_ptr, output_capacity) -> u32` — Open-core cookieless device ID, component buckets, public bot/crawler/AI agent classification, and environment integrity (up to 64 KiB).
+- `bloodprint_assess_v1(input_ptr, input_len, output_ptr, output_capacity) -> u32` — Legacy v1 compatibility export.
 
-- [JSON v1 and reason codes](docs/contract.md) cover the CLI, input limits and evidence sources.
-- [Blood and Wasm integration](docs/integration.md) shows how to call the same policy from a native application or Worker.
-- [Example inputs and expected reports](fixtures/) give you a small conformance set.
-
-The client sends no telemetry and generates no tracking ID. Reports repeat the labels you supply. Keep account identifiers, tokens and personal details out of those fields.
-
-## Check a change
-
-Use Python 3.9 or later for the CLI checks. The Blood tests cover the library, CLI behavior and export boundary.
+## Verify
 
 ```sh
 blood check
 blood lint
 blood test --timeout 15
-mkdir -p build
-blood build bpcli.main -o build/bloodprint
 python3 tests/conformance.py
 ```
 
 ## License
 
-You may use Bloodprint under either the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), at your choice.
+Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
 
 SPDX-License-Identifier: MIT OR Apache-2.0

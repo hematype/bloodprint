@@ -3,5 +3,5 @@ Package {
     name: "bpwasm"
     deps: [Dep { name: "bloodprint", caps: [] }]
     caps: []
-    ffi: Ffi { symbols: ["bloodprint_assess_v1"] }
+    ffi: Ffi { symbols: ["bloodprint_assess_v1", "bloodprint_identify_v2"] }
 }

@@ -1,12 +1,25 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 namespace bpwasm
 
-/// Write a complete UTF-8 report to a disjoint caller-owned output slice.
-/// Zero means invalid input or insufficient space. Never use stale output.
+/// Legacy v1 compatibility export.
 @export("bloodprint_assess_v1")
 pub fn assess(input: [u8], mut output: [u8]) -> u32 {
     if input.len() > 4096 { return 0 }
     let text = std.text.from_utf8_slice(input) catch { std.Malformed { .. } => return 0 }
     let .Some(report) = bloodprint.assess(text) else { return 0 }
+    if report.len() > output.len() { return 0 }
+    for i in 0..report.len() { output[i] = report.byte(i) }
+    report.len().to_u32()
+}
+
+/// Open-Core v2 identification export: cookieless local device_id, 5 drift-tolerant
+/// component buckets, public bot/crawler/AI agent classification, and environment integrity.
+/// Up to 65536 bytes. Zero means invalid input or insufficient output capacity.
+@export("bloodprint_identify_v2")
+pub fn identify_v2(input: [u8], mut output: [u8]) -> u32 {
+    if input.len() == 0 || input.len() > 65536 { return 0 }
+    let text = std.text.from_utf8_slice(input) catch { std.Malformed { .. } => return 0 }
+    let .Some(report) = bloodprint.identify_v2(text) else { return 0 }
     if report.len() > output.len() { return 0 }
     for i in 0..report.len() { output[i] = report.byte(i) }
     report.len().to_u32()
