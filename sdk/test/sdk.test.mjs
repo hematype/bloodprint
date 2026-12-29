@@ -15,23 +15,23 @@ import {
   verifyWebhookSignature,
 } from "../dist/server.mjs";
 
-test("collect() returns valid v2 payload and caches static probes", async () => {
+test("collect() returns valid v3 payload and caches static probes", async () => {
   resetCache();
-  const first = await collect({ action: "login" });
-  assert.equal(first.payload.version, 2);
-  assert.equal(first.payload.action, "login");
+  const first = await collect({ event_type: "login" });
+  assert.equal(first.payload.version, 3);
+  assert.equal(first.payload.event_type, "login");
   assert.equal(typeof first.collect_ms, "number");
   assert.equal(typeof first.payload.browser.math_hash, "string");
   assert.equal(first.payload.browser.math_hash.length, 8);
 
-  const second = await collect({ action: "payment" });
-  assert.equal(second.payload.action, "payment");
+  const second = await collect({ event_type: "payment" });
+  assert.equal(second.payload.event_type, "payment");
   assert.equal(second.payload.browser.math_hash, first.payload.browser.math_hash);
   // Cached call should resolve in well under 5 ms with no re-probing.
   assert.ok(second.collect_ms < 10, `expected cached collect < 10ms, got ${second.collect_ms}`);
 });
 
-test("seal() posts collected payload without CORS preflight headers and returns observation_token", async () => {
+test("seal() posts collected payload without CORS preflight headers and returns sealed_token", async () => {
   let seenUrl = "";
   let seenHeaders = null;
   let seenBody = null;
@@ -40,22 +40,22 @@ test("seal() posts collected payload without CORS preflight headers and returns 
     seenHeaders = init.headers;
     seenBody = JSON.parse(String(init.body));
     return new Response(
-      JSON.stringify({ observation_token: "bp_tok_test.sig", expires_in: 120 }),
+      JSON.stringify({ sealed_token: "bp_tok_test.sig", expires_in: 120 }),
       { status: 200, headers: { "Content-Type": "application/json" } },
     );
   };
 
   const sealed = await seal({
-    action: "checkout",
+    event_type: "checkout",
     endpoint: "https://example.test/v1/collect",
     fetch: mockFetch,
   });
 
   assert.equal(seenUrl, "https://example.test/v1/collect");
   assert.equal(seenHeaders["Content-Type"], "text/plain;charset=UTF-8");
-  assert.equal(seenBody.version, 2);
-  assert.equal(seenBody.action, "checkout");
-  assert.equal(sealed.observation_token, "bp_tok_test.sig");
+  assert.equal(seenBody.version, 3);
+  assert.equal(seenBody.event_type, "checkout");
+  assert.equal(sealed.sealed_token, "bp_tok_test.sig");
   assert.equal(sealed.expires_in, 120);
   assert.equal(typeof sealed.collect_ms, "number");
 });
@@ -105,15 +105,16 @@ test("Bloodprint server client sends Bearer auth and parses structured errors", 
       return new Response(
         JSON.stringify({
           id: "eval_1",
+          event_id: "bp_evt_123",
           plan: "pro",
-          transport_provenance: "sealed_browser_receipt",
-          version: 2,
-          engine: "bloodprint-cloud-v2",
+          signal_source: "browser_sdk",
+          version: 3,
+          engine: "bloodprint-cloud-v3",
           status: "complete",
           degraded: [],
-          action: "payment",
+          event_type: "payment",
           device: { device_id: "bp_dev_123" },
-          actor: { kind: "human" },
+          actor: { kind: "human", verification: "observed" },
           decision: { action: "allow", risk_score: 0 },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -136,14 +137,14 @@ test("Bloodprint server client sends Bearer auth and parses structured errors", 
   });
 
   const res = await client.evaluate({
-    observation_token: "bp_tok_abc.def",
-    action: "payment",
+    sealed_token: "bp_tok_abc.def",
+    event_type: "payment",
     transaction: { amount_minor: 5000, currency: "USD" },
   });
   assert.equal(res.id, "eval_1");
   assert.equal(calls[0].url, "https://bloodprint.dev/v1/evaluate");
   assert.equal(calls[0].headers.Authorization, "Bearer bp_live_test");
-  assert.equal(JSON.parse(calls[0].body).version, 2);
+  assert.equal(JSON.parse(calls[0].body).version, 3);
 
   await assert.rejects(
     () => client.setPolicy({ mode: "shadow" }),
@@ -217,7 +218,7 @@ test("Cloudflare proxy leaves unrelated routes to the Worker", async () => {
 });
 
 test("Cloudflare proxy serves GET and HEAD scripts without customer credentials", async () => {
-  for (const [method, path] of [["GET", "/bp.js"], ["HEAD", "/bp/v2.js"]]) {
+  for (const [method, path] of [["GET", "/bp.js"], ["HEAD", "/bp/v3.js"], ["HEAD", "/bp/v2.js"]]) {
     const proxy = createBloodprintProxy({
       fetch: async (url, init) => {
         const sent = new Request(url, init);
@@ -273,7 +274,7 @@ test("Cloudflare proxy signs only edge telemetry and forwards only browser signa
     "foil-agent-grant": "grant",
     "foil-agent-status": "status",
   };
-  const body = '{"version":2,"action":"login"}';
+  const body = '{"version":3,"event_type":"login"}';
   const request = new Request(origin + "/signals/collect?secret=1", {
     method: "POST",
     headers: { ...privateHeaders, ...safeHeaders },
@@ -332,12 +333,12 @@ test("Cloudflare proxy signs only edge telemetry and forwards only browser signa
         cf_bot_score: 97, cf_verified_bot: false, cf_signed_agent: true,
         cf_corporate_proxy: false, ja3_hash: "ja3", ja4_hash: "ja4",
       });
-      return Response.json({ observation_token: "sealed" });
+      return Response.json({ sealed_token: "sealed" });
     },
   });
   const response = await proxy(request);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { observation_token: "sealed" });
+  assert.deepEqual(await response.json(), { sealed_token: "sealed" });
 });
 
 test("Cloudflare proxy caps unsigned bodies at 65536 bytes and drops forged signatures", async () => {
@@ -346,7 +347,7 @@ test("Cloudflare proxy caps unsigned bodies at 65536 bytes and drops forged sign
       const sent = new Request(url, init);
       assert.equal(sent.headers.has("x-bloodprint-edge"), false);
       assert.equal((await sent.arrayBuffer()).byteLength, 65536);
-      return Response.json({ observation_token: "sealed" });
+      return Response.json({ sealed_token: "sealed" });
     },
   });
   const url = origin + "/_bp/collect";
@@ -393,14 +394,14 @@ test("signEdgeTelemetry signs compact UTF-8 JSON as unpadded base64url", async (
   );
 });
 
-test("v2.4 probes report client_clock_unix, mountPath alias, JA4 signals, and new server endpoints", async () => {
+test("v3 probes report client_clock_unix, mountPath alias, JA4 signals, and server endpoints", async () => {
   resetCache();
-  const res = await collect({ action: "login" });
+  const res = await collect({ event_type: "login" });
   assert.equal(typeof res.payload.device.client_clock_unix, "number");
 
   const proxy = createBloodprintProxy({
     mountPath: "/telemetry",
-    fetch: async () => Response.json({ observation_token: "ok" }),
+    fetch: async () => Response.json({ sealed_token: "ok" }),
   });
   const hit = await proxy(new Request(origin + "/telemetry/collect", { method: "POST", body: "{}" }));
   assert.equal(hit?.status, 200);

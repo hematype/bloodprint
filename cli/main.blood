@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 namespace bpcli
 
-priv const MAX_V2_BYTES: u64 = 65536
+priv const MAX_V3_BYTES: u64 = 65536
 
 priv const HELP: str = """
 Usage: bloodprint identify < signals.json
@@ -9,18 +9,18 @@ Usage: bloodprint identify < signals.json
        bloodprint bench
        bloodprint --help
 
-identify Read up to 64 KiB of JSON v2 browser/edge signals from standard input and
+identify Read up to 64 KiB of JSON v3 browser/edge signals from standard input and
          print a deterministic local cookieless device_id, component buckets,
          public bot/crawler/AI agent classification, and integrity observations.
 
 observe  Print coarse facts about this local process as one line of JSON.
 
-bench    Run 1,000 in-process v2 identifications to verify deterministic speed.
+bench    Run 1,000 in-process v3 identifications to verify deterministic speed.
 
 Exit codes are 0 for success, 1 for I/O failure and 2 for invalid input or usage.
 """
 
-priv const BENCH_SAMPLE: str = r#"{"version":2,"device":{"platform":"MacIntel","arch":"arm64","hardware_concurrency":10,"device_memory_gb":16,"max_touch_points":0,"screen_width":1728,"screen_height":1117,"color_depth":30,"pixel_ratio_x100":200},"browser":{"user_agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","ch_platform":"macOS","language":"en-US","languages_count":2,"timezone":"America/Chicago","timezone_offset_min":360},"graphics":{"webgl_vendor":"Apple Inc.","webgl_renderer":"Apple M3 Pro","webgl_caps_hash":"aabbccdd","canvas_geometry_hash":"c8f10a9b","audio_hash":"a410b9fe","fonts_hash":"f9910e2a","font_count":42},"automation":{"webdriver":false,"cdp_detected":false,"playwright_detected":false},"network":{"http_protocol":"HTTP/3","tls_version":"TLSv1.3","country":"US","is_datacenter":false}}"#
+priv const BENCH_SAMPLE: str = r#"{"version":3,"device":{"platform":"MacIntel","arch":"arm64","hardware_concurrency":10,"device_memory_gb":16,"max_touch_points":0,"screen_width":1728,"screen_height":1117,"color_depth":30,"pixel_ratio_x100":200},"browser":{"user_agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","ch_platform":"macOS","language":"en-US","languages_count":2,"timezone":"America/Chicago","timezone_offset_min":360},"graphics":{"webgl_vendor":"Apple Inc.","webgl_renderer":"Apple M3 Pro","webgl_caps_hash":"aabbccdd","canvas_geometry_hash":"c8f10a9b","audio_hash":"a410b9fe","fonts_hash":"f9910e2a","font_count":42},"automation":{"webdriver":false,"cdp_detected":false,"playwright_detected":false},"network":{"http_protocol":"HTTP/3","tls_version":"TLSv1.3","country":"US","is_datacenter":false}}"#
 
 pub fn main() -> u8 {
     provide { std.sys.SystemEnv, std.sys.SystemStdio } { run() }
@@ -39,17 +39,17 @@ priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } {
 }
 
 priv fn identify_stdin() -> u8 needs { std.sys.Stdio } {
-    let input = try { read_input(MAX_V2_BYTES)? } catch {
+    let input = try { read_input(MAX_V3_BYTES)? } catch {
         std.sys.IoError { .. } => {
             std.sys.Stdio.eprintln("bloodprint: cannot read standard input")
             return 1
         }
     }
-    if input.len() > MAX_V2_BYTES { return refuse("input is larger than 65536 bytes") }
+    if input.len() > MAX_V3_BYTES { return refuse("input is larger than 65536 bytes") }
     let text = try { input.to_str()? } catch {
         std.Malformed { .. } => return refuse("input is not UTF-8")
     }
-    let .Some(line) = bloodprint.identify_v2(text) else { return refuse("input is not valid v2 signal payload") }
+    let .Some(line) = bloodprint.identify_v3(text) else { return refuse("input is not valid v3 signal payload") }
     print("$line\n")
 }
 
@@ -57,7 +57,7 @@ priv fn run_bench() -> u8 needs { std.sys.Stdio } {
     let count: u64 = 1000u64
     let last_len: u64 = 0u64
     for _ in 0..count {
-        let .Some(rep) = bloodprint.identify_v2(BENCH_SAMPLE) else { return 2 }
+        let .Some(rep) = bloodprint.identify_v3(BENCH_SAMPLE) else { return 2 }
         last_len = rep.len()
     }
     print("{\"iterations\":$count,\"report_bytes\":$last_len,\"status\":\"ok\"}\n")

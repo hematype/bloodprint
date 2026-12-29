@@ -171,7 +171,11 @@ export function createBloodprintProxy(
   return async (request) => {
     const { pathname, origin } = new URL(request.url);
     const { method } = request;
-    if (pathname === `${prefix}/bp.js` || pathname === `${prefix}/bp/v2.js`) {
+    if (
+      pathname === `${prefix}/bp.js` ||
+      pathname === `${prefix}/bp/v3.js` ||
+      pathname === `${prefix}/bp/v2.js`
+    ) {
       if (method !== "GET" && method !== "HEAD") {
         return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
       }

@@ -1,12 +1,12 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "Bloodprint",
-  "description": "Open-core cookieless device identification, cross-realm browser integrity, and 2026 bot/AI agent classification. Offline Blood library, CLI, ~360 KiB zero-import Wasm module, and @hematype/bloodprint TypeScript SDK.",
+  "description": "Open-core cookieless device identification, cross-realm browser integrity, and 2026 bot/AI agent classification. Offline Blood library, CLI, 343 KB zero-import Wasm module, and @hematype/bloodprint TypeScript SDK.",
   "branch": "main",
   "folders": ["docs", "sdk"],
   "rules": [
     "Bloodprint open core performs local cookieless device identification and classification only; it returns no risk score or allow/block verdict.",
-    "Use bloodprint_identify_v2, bloodprint identify, or @hematype/bloodprint (bp.seal / Bloodprint.evaluate) for v2 device, integrity, and AI agent signals.",
+    "Use bloodprint_identify_v3, bloodprint identify, or @hematype/bloodprint (bp.seal / Bloodprint.evaluate) for v3 device, integrity, environment, network, and AI agent signals.",
     "Treat client-supplied signature_verified and mtls_verified flags as unverified unless confirmed server-side.",
     "Treat unstable canvas readings as restricted rather than tampering so privacy browsers are not falsely flagged."
   ]

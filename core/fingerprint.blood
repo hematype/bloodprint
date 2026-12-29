@@ -8,7 +8,7 @@ namespace bloodprint
 // Design invariants:
 // - `device_id` excludes volatile signals (cookies, IP, viewport, browser zoom DPR,
 //   DST-sensitive timezone_offset_min, and randomized/unstable canvas).
-// - `observation_id` captures the exact full observation including volatile diagnostics.
+// - `event_id` captures the exact full observation including volatile diagnostics.
 // - `credential_id` binds a host-verified mTLS client certificate SHA-256 fingerprint.
 // - Six independent component bucket hashes enable server-side fuzzy matching across
 //   single-component drift (e.g. browser update, monitor docking, GPU driver patch).
@@ -236,14 +236,19 @@ priv fn push_i64_field(mut out: std.bytes.Bytes, key: str, val: Option<i64>) -> 
     true
 }
 
-/// Derive a drift-resistant cookieless persistent `device_id`, exact `observation_id`,
+pub struct DerivedIdentity {
+    pub device: DeviceIdentity
+    pub event_id: str
+}
+
+/// Derive a drift-resistant cookieless persistent `device_id`, exact `event_id`,
 /// optional mTLS `credential_id`, and 6 independent component hashes.
 pub fn derive_device_identity(
     req: IdentifyRequest,
     os_name: str,
     browser_family: str,
     device_class: str,
-) -> DeviceIdentity {
+) -> DerivedIdentity {
     // 1. Hardware bucket: platform, arch, CPU cores, memory, touch, color depth, audio hardware.
     // Deliberately excludes DPR (changes on zoom) and screen dimensions (change when docking).
     let hw = std.bytes.Bytes.with_capacity(256u64)
@@ -260,7 +265,7 @@ pub fn derive_device_identity(
         if push_field(mut hw, "gamut", d.color_gamut) { hw_count = hw_count + 1u64 }
         if push_u64_field(mut hw, "asr", d.audio_sample_rate) { hw_count = hw_count + 1u64 }
         if push_u64_field(mut hw, "ach", d.audio_channels) { hw_count = hw_count + 1u64 }
-        // Volatile display diagnostics go into observation_id only.
+        // Volatile display diagnostics go into event_id only.
         let _ = push_u64_field(mut vol, "sw", d.screen_width)
         let _ = push_u64_field(mut vol, "sh", d.screen_height)
         let _ = push_u64_field(mut vol, "dpr", d.pixel_ratio_x100)
@@ -399,33 +404,35 @@ pub fn derive_device_identity(
 
     let device_id = short_hash_bytes(prefix, seed.view_of(), 24u64)
 
-    // Observation ID includes volatile display/network/DST diagnostics for auditability.
+    // Event ID includes volatile display/network/DST diagnostics for auditability.
     let obs = std.bytes.Bytes.with_capacity(640u64)
     obs.push_bytes(seed.view_of())
     obs.push_bytes(vol.view_of())
     obs.push_bytes(net.view_of())
-    let observation_id = short_hash_bytes("bp_obs_", obs.view_of(), 24u64)
+    let event_id = short_hash_bytes("bp_evt_", obs.view_of(), 24u64)
 
     let incognito_resilient = persistence == "strong"
-    DeviceIdentity {
-        device_id,
-        observation_id,
-        credential_id,
-        persistence,
-        signal_coverage: coverage,
-        cookieless: true,
-        incognito_resilient,
-        os: os_name.clone(),
-        browser: browser_family.clone(),
-        device_class: device_class.clone(),
-        signal_count: total_client_signals + net_count,
-        components: DeviceComponents {
-            hardware: hw_hash,
-            graphics: gfx_hash,
-            render: ren_hash,
-            locale: loc_hash,
-            browser: brw_hash,
-            network: net_hash,
+    DerivedIdentity {
+        event_id,
+        device: DeviceIdentity {
+            device_id,
+            credential_id,
+            persistence,
+            signal_coverage: coverage,
+            cookieless: true,
+            incognito_resilient,
+            os: os_name.clone(),
+            browser: browser_family.clone(),
+            device_class: device_class.clone(),
+            signal_count: total_client_signals + net_count,
+            components: DeviceComponents {
+                hardware: hw_hash,
+                graphics: gfx_hash,
+                render: ren_hash,
+                locale: loc_hash,
+                browser: brw_hash,
+                network: net_hash,
+            },
         },
     }
 }
