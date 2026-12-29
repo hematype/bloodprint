@@ -1,0 +1,78 @@
+name: Publish @hematype/bloodprint to npm
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Semver version to publish (defaults to sdk/package.json version)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sdk/package-lock.json
+
+      - name: Verify npm supports Trusted Publishing (OIDC)
+        run: npm --version
+
+      - name: Resolve version and verify SDK
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            if [ -n "${INPUT_VERSION}" ]; then
+              VERSION="${INPUT_VERSION#v}"
+            else
+              VERSION="$(node -p 'require("./package.json").version')"
+            fi
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$'; then
+            echo "Refusing to publish non-semver version: $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          npm ci
+          npm version --no-git-tag-version --allow-same-version "$VERSION"
+          npm run typecheck
+          npm run build
+          npm test
+
+      - name: Publish to npm with provenance
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PUBLISH_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -eu
+          if npm view "@hematype/bloodprint@${PUBLISH_VERSION}" version >/dev/null 2>&1; then
+            echo "@hematype/bloodprint@${PUBLISH_VERSION} is already published; skipping."
+            exit 0
+          fi
+          if [ -n "$NPM_TOKEN" ]; then
+            npm config set "//registry.npmjs.org/:_authToken=${NPM_TOKEN}"
+          fi
+          npm publish --provenance --access public
