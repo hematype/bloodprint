@@ -38,7 +38,7 @@ test "observe prints one line and does not read standard input" {
 }
 
 test "usage errors exit 2 without echoing the arguments" {
-    let cases: Vec<Vec<str>> = [[], ["s3cret"], ["observe", "s3cret"], ["assess", "s3cret"]]
+    let cases: Vec<Vec<str>> = [[], ["s3cret"], ["observe", "s3cret"], ["identify", "s3cret"]]
     for args in cases {
         provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
             for arg in args { std.sys.Env.Test.push_arg(arg) }

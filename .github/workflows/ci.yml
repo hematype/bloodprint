@@ -38,3 +38,23 @@ jobs:
           blood build bpcli.main -o build/bloodprint
           python3 tests/conformance.py
           blood build bpwasm --target wasm32-unknown-unknown --emit cdylib -o build/bloodprint.wasm
+
+  sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sdk/package-lock.json
+      - name: Typecheck, build, and test @hematype/bloodprint
+        working-directory: sdk
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          npm test

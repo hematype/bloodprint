@@ -1,0 +1,57 @@
+{
+  "name": "@hematype/bloodprint",
+  "version": "2.2.0",
+  "description": "Non-blocking browser signal collector, sealed observation helper, and typed server client for Bloodprint.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "homepage": "https://bloodprint.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hematype/bloodprint.git",
+    "directory": "sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/hematype/bloodprint/issues"
+  },
+  "keywords": [
+    "bloodprint",
+    "device-intelligence",
+    "ai-agent-detection",
+    "bot-detection",
+    "fraud-prevention",
+    "fingerprint",
+    "web-bot-auth",
+    "hematype"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    },
+    "./server": {
+      "types": "./dist/server.d.mts",
+      "import": "./dist/server.mjs"
+    },
+    "./bp.min.js": "./dist/bp.min.js"
+  },
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/sdk.test.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
+  },
+  "devDependencies": {
+    "tsdown": "^0.23.13",
+    "typescript": "^5.9.3"
+  }
+}
