@@ -3,6 +3,11 @@ import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
+import {
+  createBloodprintProxy,
+  extractCfEdgeTelemetry,
+  signEdgeTelemetry,
+} from "@hematype/bloodprint/cloudflare";
 import { bp, collect, resetCache, seal } from "../dist/index.mjs";
 import {
   Bloodprint,
@@ -193,5 +198,197 @@ test("verifyWebhookSignature validates HMAC-SHA256, rejects tampering and replay
   assert.equal(
     await verifyWebhookSignature(body, null, secret, 300, nowSec),
     false,
+  );
+});
+
+const origin = "https://shop.example";
+const privateHeaders = {
+  Cookie: "session=private",
+  Authorization: "Bearer private",
+  "CF-Connecting-IP": "192.0.2.1",
+  "X-Bloodprint-Edge": "forged",
+};
+
+test("Cloudflare proxy leaves unrelated routes to the Worker", async () => {
+  const proxy = createBloodprintProxy({ fetch: () => assert.fail("unexpected fetch") });
+  for (const path of ["/", "/bp.js", "/_bp/bp.js.map", "/_bp/collect/", "/_bp2/collect"]) {
+    assert.equal(await proxy(new Request(origin + path)), null);
+  }
+});
+
+test("Cloudflare proxy serves GET and HEAD scripts without customer credentials", async () => {
+  for (const [method, path] of [["GET", "/bp.js"], ["HEAD", "/bp/v2.js"]]) {
+    const proxy = createBloodprintProxy({
+      fetch: async (url, init) => {
+        const sent = new Request(url, init);
+        assert.equal(sent.url, "https://bloodprint.dev" + path);
+        assert.equal(sent.method, method);
+        assert.deepEqual(Object.fromEntries(sent.headers), { "accept-encoding": "gzip" });
+        return new Response(method === "HEAD" ? null : "window.bp = {}", {
+          headers: {
+            "Content-Type": "application/javascript",
+            "Cache-Control": "public, max-age=300",
+            "Set-Cookie": "upstream=private",
+          },
+        });
+      },
+    });
+    const response = await proxy(new Request(origin + "/_bp" + path + "?secret=1", {
+      method,
+      headers: { ...privateHeaders, "Accept-Encoding": "gzip" },
+    }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "application/javascript");
+    assert.equal(response.headers.get("cache-control"), "public, max-age=300");
+    assert.equal(response.headers.has("set-cookie"), false);
+    assert.equal(await response.text(), method === "HEAD" ? "" : "window.bp = {}");
+  }
+});
+
+test("Cloudflare proxy handles same-origin preflight locally", async () => {
+  const proxy = createBloodprintProxy({ fetch: () => assert.fail("unexpected fetch") });
+  const response = await proxy(new Request(origin + "/_bp/collect", {
+    method: "OPTIONS",
+    headers: { Origin: origin },
+  }));
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), origin);
+  assert.match(response.headers.get("access-control-allow-methods"), /POST/);
+  assert.match(response.headers.get("access-control-allow-headers"), /content-type/i);
+});
+
+test("Cloudflare proxy signs only edge telemetry and forwards only browser signals", async () => {
+  const safeHeaders = {
+    "user-agent": "Browser",
+    accept: "application/json",
+    "accept-language": "fr",
+    "sec-ch-ua": '"Browser"',
+    "sec-ch-ua-platform": '"Linux"',
+    "sec-ch-ua-mobile": "?0",
+    "sec-fetch-site": "same-origin",
+    "sec-fetch-mode": "cors",
+    signature: "sig=:abc:",
+    "signature-input": 'sig=("@method")',
+    "signature-agent": '"https://agent.example"',
+    "foil-agent-grant": "grant",
+    "foil-agent-status": "status",
+  };
+  const body = '{"version":2,"action":"login"}';
+  const request = new Request(origin + "/signals/collect?secret=1", {
+    method: "POST",
+    headers: { ...privateHeaders, ...safeHeaders },
+    body,
+  });
+  const fingerprint = "ab".repeat(32);
+  request.cf = {
+    httpProtocol: "HTTP/3",
+    tlsVersion: "TLSv1.3",
+    tlsCipher: "AEAD-AES128-GCM-SHA256",
+    tlsClientCiphersSha1: "cipher-sha1",
+    tlsClientExtensionsSha1: "ext-sha1",
+    tlsClientHelloLength: "520",
+    tlsClientKeyExchangeGroup: "X25519",
+    tlsClientAuth: {
+      certPresented: "1", certVerified: "SUCCESS", certRevoked: "0",
+      certFingerprintSHA256: fingerprint, certSubjectDN: "private",
+    },
+    clientQuicRtt: 12, clientTcpRtt: 50,
+    timezone: "Europe/Paris", asn: 64496, asOrganization: "Réseau", country: "FR",
+    botManagement: {
+      score: 97, verifiedBot: false, signedAgent: true, corporateProxy: false,
+      ja3Hash: "ja3", ja4: "ja4", detectionIds: [123],
+    },
+    clientIp: "192.0.2.1",
+  };
+  const proxy = createBloodprintProxy({
+    prefix: "/signals/",
+    upstream: "https://collector.example/",
+    proxyKeyId: "edge_1",
+    proxySecret: "test-secret",
+    nowSec: () => 1750000000,
+    fetch: async (url, init) => {
+      const sent = new Request(url, init);
+      assert.equal(sent.url, "https://collector.example/v1/collect");
+      assert.equal(sent.method, "POST");
+      assert.equal(await sent.text(), body);
+      const headers = Object.fromEntries(sent.headers);
+      const edge = headers["x-bloodprint-edge"];
+      delete headers["x-bloodprint-edge"];
+      assert.deepEqual(headers, { ...safeHeaders, "content-type": "text/plain;charset=UTF-8" });
+      const match = /^t=1750000000,kid=edge_1,p=([\w-]+),v1=([a-f0-9]{64})$/.exec(edge);
+      assert.ok(match, "expected a signed edge header without base64 padding");
+      const [, encoded, signature] = match;
+      const expected = createHmac("sha256", "test-secret")
+        .update("1750000000.edge_1." + encoded)
+        .digest("hex");
+      assert.equal(signature, expected);
+      assert.deepEqual(JSON.parse(Buffer.from(encoded, "base64url")), {
+        http_protocol: "HTTP/3", tls_version: "TLSv1.3", tls_cipher: "AEAD-AES128-GCM-SHA256",
+        tls_ciphers_sha1: "cipher-sha1", tls_extensions_sha1: "ext-sha1",
+        tls_hello_len: 520, tls_kex_group: "X25519",
+        mtls_verified: true, mtls_cert_sha256: fingerprint,
+        client_rtt_ms: 12, edge_timezone: "Europe/Paris",
+        asn: 64496, as_org: "Réseau", country: "FR",
+        cf_bot_score: 97, cf_verified_bot: false, cf_signed_agent: true,
+        cf_corporate_proxy: false, ja3_hash: "ja3", ja4_hash: "ja4",
+      });
+      return Response.json({ observation_token: "sealed" });
+    },
+  });
+  const response = await proxy(request);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { observation_token: "sealed" });
+});
+
+test("Cloudflare proxy caps unsigned bodies at 65536 bytes and drops forged signatures", async () => {
+  const proxy = createBloodprintProxy({
+    fetch: async (url, init) => {
+      const sent = new Request(url, init);
+      assert.equal(sent.headers.has("x-bloodprint-edge"), false);
+      assert.equal((await sent.arrayBuffer()).byteLength, 65536);
+      return Response.json({ observation_token: "sealed" });
+    },
+  });
+  const url = origin + "/_bp/collect";
+  const accepted = await proxy(new Request(url, {
+    method: "POST", headers: privateHeaders, body: "é".repeat(32768),
+  }));
+  assert.equal(accepted.status, 200);
+  const tooLarge = await proxy(new Request(url, {
+    method: "POST",
+    duplex: "half",
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(65536));
+        controller.enqueue(new Uint8Array(1));
+        controller.close();
+      },
+    }),
+  }));
+  assert.equal(tooLarge.status, 413);
+});
+
+test("extractCfEdgeTelemetry omits malformed fields and revoked certificates", () => {
+  assert.deepEqual(extractCfEdgeTelemetry(undefined), {});
+  assert.deepEqual(extractCfEdgeTelemetry({
+    httpProtocol: "HTTP/4", tlsVersion: "TLSv1.4", tlsClientHelloLength: -1,
+    asn: 1.5, country: "USA", clientTcpRtt: 19,
+    tlsClientAuth: {
+      certPresented: "1", certVerified: "SUCCESS", certRevoked: "1",
+      certFingerprintSHA256: "ab".repeat(32),
+    },
+    botManagement: { score: 200, signedAgent: "true" },
+  }), { mtls_verified: false, client_rtt_ms: 19 });
+  assert.deepEqual(extractCfEdgeTelemetry({ country: "T1", clientQuicRtt: 0 }), {
+    country: "T1", client_rtt_ms: 0,
+  });
+});
+
+test("signEdgeTelemetry signs compact UTF-8 JSON as unpadded base64url", async () => {
+  const encoded = Buffer.from('{"as_org":"東京"}').toString("base64url");
+  const mac = createHmac("sha256", "secret").update("123.key." + encoded).digest("hex");
+  assert.equal(
+    await signEdgeTelemetry({ as_org: "東京" }, "key", "secret", 123),
+    `t=123,kid=key,p=${encoded},v1=${mac}`,
   );
 });

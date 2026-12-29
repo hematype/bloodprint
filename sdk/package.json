@@ -1,7 +1,7 @@
 {
   "name": "@hematype/bloodprint",
-  "version": "2.2.2",
-  "description": "Non-blocking browser signal collector, sealed observation helper, and typed server client for Bloodprint.",
+  "version": "2.3.0",
+  "description": "Non-blocking browser signal collector, sealed observation helper, signed Cloudflare first-party proxy connector, and typed server client for Bloodprint.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -32,6 +32,10 @@
     "./server": {
       "types": "./dist/server.d.mts",
       "import": "./dist/server.mjs"
+    },
+    "./cloudflare": {
+      "types": "./dist/cloudflare.d.mts",
+      "import": "./dist/cloudflare.mjs"
     },
     "./bp.min.js": "./dist/bp.min.js"
   },
