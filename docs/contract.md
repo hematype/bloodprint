@@ -1,6 +1,6 @@
-# Bloodprint Open-Core Signal Contract (v3)
+# Bloodprint Open-Source Signal Contract (v3)
 
-Bloodprint open-core evaluates structured L1–L3 device, browser, graphics, automation, and network signals into a deterministic local identification report (`version: 3`, `engine: "bloodprint-oss-v3"`):
+Open-source Bloodprint evaluates structured L1–L3 device, browser, graphics, automation, and network signals into a deterministic local identification report (`version: 3`, `engine: "bloodprint-oss-v3"`):
 
 - **Cookieless local `device_id`** (`bp_dev_*` when hardware/graphics signals are present; `bp_edge_*` for HTTP-edge-only requests), top-level exact `event_id` (`bp_evt_*`), optional mTLS `credential_id`, and 6 drift-tolerant component buckets (`hardware`, `graphics`, `render`, `locale`, `browser`, `network`).
 - **Public actor classification** (`human`, `ai_agent`, `crawler`, `automation_bot`, `monitoring`, `unknown`) with exact agent/crawler/harness identification and `actor.verification` (`verified`, `observed`, `claimed`, `inferred`, `spoofed`, `unknown`).
