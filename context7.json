@@ -1,6 +1,6 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "Bloodprint",
-  "description": "Explain device, browser and agent claims behind logins and payments with an offline Blood library, CLI and Wasm module.",
+  "description": "Open-core cookieless device identification, browser integrity, and 2026 AI agent classification. Offline Blood library, CLI, 330 KB zero-import Wasm module, and zero-dependency browser collector.",
   "folders": ["docs"]
 }
