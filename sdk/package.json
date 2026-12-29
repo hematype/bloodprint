@@ -33,6 +33,10 @@
       "types": "./dist/server.d.mts",
       "import": "./dist/server.mjs"
     },
+    "./cloudflare": {
+      "types": "./dist/cloudflare.d.mts",
+      "import": "./dist/cloudflare.mjs"
+    },
     "./bp.min.js": "./dist/bp.min.js"
   },
   "main": "./dist/index.mjs",
