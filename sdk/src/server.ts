@@ -10,14 +10,17 @@ import type {
   EvaluateInput,
   EvaluationAuditRow,
   EvaluationResponse,
+  EvidencePackResponse,
   FeedbackInput,
   FeedbackResponse,
   LiftAnalyticsResponse,
   ListEntry,
   PolicyOptions,
   PolicyResponse,
+  ProxyKeyInfo,
   ReplayWebhookResponse,
   SimulatePolicyResponse,
+  TenantDomain,
   WebhookDelivery,
   WebhookEndpoint,
 } from "./types.ts";
@@ -214,6 +217,39 @@ export class Bloodprint {
   /** Submit a post-event fraud or false-positive outcome label (`POST /v1/feedback`). */
   sendFeedback(input: FeedbackInput): Promise<FeedbackResponse> {
     return this.request("POST", "/v1/feedback", input);
+  }
+
+  /** Export a zero-PII Model-Risk Evidence Pack (`GET /v1/evidence-pack`, Business+). */
+  getEvidencePack(days = 30): Promise<EvidencePackResponse> {
+    return this.request(
+      "GET",
+      `/v1/evidence-pack?days=${encodeURIComponent(String(days))}`,
+    );
+  }
+
+  /** List managed first-party subdomains (`GET /v1/domains`, Scale+). */
+  listDomains(): Promise<{ domains: TenantDomain[] }> {
+    return this.request("GET", "/v1/domains");
+  }
+
+  /** Register a managed first-party subdomain (`POST /v1/domains`, Scale+). */
+  createDomain(hostname: string): Promise<{ domain: TenantDomain }> {
+    return this.request("POST", "/v1/domains", { hostname });
+  }
+
+  /** Delete a managed first-party subdomain (`DELETE /v1/domains?id=...`, Scale+). */
+  deleteDomain(id: string): Promise<{ deleted: boolean; id: string }> {
+    return this.request("DELETE", `/v1/domains?id=${encodeURIComponent(id)}`);
+  }
+
+  /** Read the current first-party proxy signing key metadata (`GET /v1/proxy-key`, Pro+). */
+  getProxyKey(): Promise<{ proxy_key: ProxyKeyInfo | null }> {
+    return this.request("GET", "/v1/proxy-key");
+  }
+
+  /** Create or rotate the first-party proxy signing key (`POST /v1/proxy-key`, Pro+). */
+  rotateProxyKey(): Promise<{ proxy_key: ProxyKeyInfo }> {
+    return this.request("POST", "/v1/proxy-key");
   }
 }
 

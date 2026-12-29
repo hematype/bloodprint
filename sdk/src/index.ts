@@ -98,10 +98,18 @@ export async function collect(options?: CollectOptions): Promise<CollectResult> 
       pointer_type: snap.media.pointer_type,
       color_gamut: snap.media.color_gamut,
       dynamic_range: snap.media.dynamic_range,
+      any_hover: snap.media.any_hover,
       incognito_likely: snap.incognitoLikely,
       cookies_enabled:
         typeof nav.cookieEnabled === "boolean" ? nav.cookieEnabled : undefined,
+      pdf_viewer_enabled:
+        typeof nav.pdfViewerEnabled === "boolean"
+          ? nav.pdfViewerEnabled
+          : undefined,
       client_net_rtt_ms: connRtt,
+      audio_sample_rate: snap.audio.sampleRate,
+      audio_channels: snap.audio.channels,
+      client_clock_unix: Math.floor(Date.now() / 1000),
     },
     browser: {
       user_agent: nav.userAgent || undefined,
@@ -124,17 +132,19 @@ export async function collect(options?: CollectOptions): Promise<CollectResult> 
       webgl_vendor: snap.gl.webgl_vendor,
       webgl_renderer: snap.gl.webgl_renderer,
       webgl_caps_hash: snap.gl.webgl_caps_hash,
+      webgl_extensions_hash: snap.gl.webgl_extensions_hash,
+      webgl_precision_hash: snap.gl.webgl_precision_hash,
       webgpu_vendor: snap.wgpu.webgpu_vendor,
       webgpu_arch: snap.wgpu.webgpu_arch,
       webgpu_limits_hash: snap.wgpu.webgpu_limits_hash,
       canvas_geometry_hash: snap.canvas.canvas_geometry_hash,
       canvas_hash: snap.canvas.canvas_hash,
       canvas_unstable: snap.canvas.canvas_unstable,
-      audio_hash: snap.audioHash,
+      audio_hash: snap.audio.audioHash,
       fonts_hash: snap.fonts.fonts_hash,
       font_count: snap.fonts.font_count,
     },
-    automation: probeAutomation(snap.workerMismatch, snap.iframeMismatch),
+    automation: probeAutomation(),
     behavior: summarizeBehavior(),
   };
 

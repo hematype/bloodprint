@@ -392,3 +392,50 @@ test("signEdgeTelemetry signs compact UTF-8 JSON as unpadded base64url", async (
     `t=123,kid=key,p=${encoded},v1=${mac}`,
   );
 });
+
+test("v2.4 probes report client_clock_unix, mountPath alias, JA4 signals, and new server endpoints", async () => {
+  resetCache();
+  const res = await collect({ action: "login" });
+  assert.equal(typeof res.payload.device.client_clock_unix, "number");
+
+  const proxy = createBloodprintProxy({
+    mountPath: "/telemetry",
+    fetch: async () => Response.json({ observation_token: "ok" }),
+  });
+  const hit = await proxy(new Request(origin + "/telemetry/collect", { method: "POST", body: "{}" }));
+  assert.equal(hit?.status, 200);
+  assert.equal(await proxy(new Request(origin + "/_bp/collect", { method: "POST", body: "{}" })), null);
+
+  const cf = extractCfEdgeTelemetry({
+    requestPriority: "u=0, i",
+    clientAcceptEncoding: "gzip, br, zstd",
+    botManagement: {
+      score: 42,
+      verifiedBot: false,
+      verifiedBotCategory: "AI Crawler",
+      ja4Signals: { browser_ratio_1h: 0.87, heuristic_ratio_1h: 0.04 },
+    },
+  });
+  assert.equal(cf.request_priority, "u=0, i");
+  assert.equal(cf.accept_encoding, "gzip, br, zstd");
+  assert.equal(cf.verified_bot_category, "AI Crawler");
+  assert.equal(cf.ja4_browser_ratio_x100, 87);
+  assert.equal(cf.ja4_heuristic_ratio_x100, 4);
+
+  const seen = [];
+  const client = new Bloodprint({
+    apiKey: "hema_test",
+    fetch: async (url, init) => {
+      seen.push(`${init.method} ${url}`);
+      return Response.json({ ok: true });
+    },
+  });
+  await client.getEvidencePack(14);
+  await client.listDomains();
+  await client.rotateProxyKey();
+  assert.deepEqual(seen, [
+    "GET https://bloodprint.dev/v1/evidence-pack?days=14",
+    "GET https://bloodprint.dev/v1/domains",
+    "POST https://bloodprint.dev/v1/proxy-key",
+  ]);
+});

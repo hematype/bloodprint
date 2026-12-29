@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 namespace bloodprint
 
-// Pure Blood SHA-256 and drift-tolerant multi-bucket cookieless device ID derivation.
+// Pure Blood SHA-256 (zero heap allocation block compression) and drift-tolerant
+// multi-bucket cookieless device ID derivation.
 // Zero external dependencies; deterministic across native and WebAssembly targets.
 //
 // Design invariants:
@@ -37,6 +38,53 @@ priv fn rotr32(x: u32, n: u32) -> u32 {
 }
 
 @overflow(wrap)
+priv fn compress_block(mut h: [u32; 8], mut w: [u32; 64]) -> [u32; 8] {
+    for i in 16u64..64u64 {
+        let s0: u32 = rotr32(w[i - 15u64], 7u32) ^ rotr32(w[i - 15u64], 18u32) ^ (w[i - 15u64] >> 3u32)
+        let s1: u32 = rotr32(w[i - 2u64], 17u32) ^ rotr32(w[i - 2u64], 19u32) ^ (w[i - 2u64] >> 10u32)
+        w[i] = w[i - 16u64] + s0 + w[i - 7u64] + s1
+    }
+
+    let a: u32 = h[0]
+    let b0: u32 = h[1]
+    let c: u32 = h[2]
+    let d: u32 = h[3]
+    let e: u32 = h[4]
+    let f: u32 = h[5]
+    let g: u32 = h[6]
+    let hh: u32 = h[7]
+
+    for i in 0u64..64u64 {
+        let s1: u32 = rotr32(e, 6u32) ^ rotr32(e, 11u32) ^ rotr32(e, 25u32)
+        let ch: u32 = (e & f) ^ ((e ^ 0xffffffffu32) & g)
+        let temp1: u32 = hh + s1 + ch + SHA256_K[i] + w[i]
+        let s0: u32 = rotr32(a, 2u32) ^ rotr32(a, 13u32) ^ rotr32(a, 22u32)
+        let maj: u32 = (a & b0) ^ (a & c) ^ (b0 & c)
+        let temp2: u32 = s0 + maj
+
+        hh = g
+        g = f
+        f = e
+        e = d + temp1
+        d = c
+        c = b0
+        b0 = a
+        a = temp1 + temp2
+    }
+
+    h[0] = h[0] + a
+    h[1] = h[1] + b0
+    h[2] = h[2] + c
+    h[3] = h[3] + d
+    h[4] = h[4] + e
+    h[5] = h[5] + f
+    h[6] = h[6] + g
+    h[7] = h[7] + hh
+    h
+}
+
+/// Zero-heap-allocation SHA-256 over an arbitrary byte slice.
+@overflow(wrap)
 priv fn sha256_bytes(data: [u8]) -> [u8; 32] {
     let h: [u32; 8] = [
         0x6a09e667u32, 0xbb67ae85u32, 0x3c6ef372u32, 0xa54ff53au32,
@@ -44,77 +92,60 @@ priv fn sha256_bytes(data: [u8]) -> [u8; 32] {
     ]
     let total_len: u64 = data.len()
     let bit_len: u64 = total_len * 8u64
-
-    let rem: u64 = (total_len + 9u64) % 64u64
-    let pad_zeros: u64 = if rem == 0u64 { 0u64 } else { 64u64 - rem }
-    let padded_len: u64 = total_len + 1u64 + pad_zeros + 8u64
-    let buf = Vec.with_capacity<u8>(padded_len)
-    for i in 0..total_len { buf.push(data[i]) }
-    buf.push(0x80u8)
-    for _ in 0..pad_zeros { buf.push(0u8) }
-    buf.push(((bit_len >> 56u64) & 0xffu64).to_u8())
-    buf.push(((bit_len >> 48u64) & 0xffu64).to_u8())
-    buf.push(((bit_len >> 40u64) & 0xffu64).to_u8())
-    buf.push(((bit_len >> 32u64) & 0xffu64).to_u8())
-    buf.push(((bit_len >> 24u64) & 0xffu64).to_u8())
-    buf.push(((bit_len >> 16u64) & 0xffu64).to_u8())
-    buf.push(((bit_len >> 8u64) & 0xffu64).to_u8())
-    buf.push((bit_len & 0xffu64).to_u8())
-
-    let blocks: u64 = padded_len / 64u64
+    let full_blocks: u64 = total_len / 64u64
     let w: [u32; 64] = [0u32; 64]
 
-    for b in 0..blocks {
+    for b in 0..full_blocks {
         let base: u64 = b * 64u64
         for i in 0u64..16u64 {
             let off: u64 = base + i * 4u64
-            w[i] = (buf[off].to_u32() << 24u32)
-                | (buf[off + 1u64].to_u32() << 16u32)
-                | (buf[off + 2u64].to_u32() << 8u32)
-                | buf[off + 3u64].to_u32()
+            w[i] = (data[off].to_u32() << 24u32)
+                | (data[off + 1u64].to_u32() << 16u32)
+                | (data[off + 2u64].to_u32() << 8u32)
+                | data[off + 3u64].to_u32()
         }
-        for i in 16u64..64u64 {
-            let s0: u32 = rotr32(w[i - 15u64], 7u32) ^ rotr32(w[i - 15u64], 18u32) ^ (w[i - 15u64] >> 3u32)
-            let s1: u32 = rotr32(w[i - 2u64], 17u32) ^ rotr32(w[i - 2u64], 19u32) ^ (w[i - 2u64] >> 10u32)
-            w[i] = w[i - 16u64] + s0 + w[i - 7u64] + s1
-        }
-
-        let a: u32 = h[0]
-        let b0: u32 = h[1]
-        let c: u32 = h[2]
-        let d: u32 = h[3]
-        let e: u32 = h[4]
-        let f: u32 = h[5]
-        let g: u32 = h[6]
-        let hh: u32 = h[7]
-
-        for i in 0u64..64u64 {
-            let s1: u32 = rotr32(e, 6u32) ^ rotr32(e, 11u32) ^ rotr32(e, 25u32)
-            let ch: u32 = (e & f) ^ ((e ^ 0xffffffffu32) & g)
-            let temp1: u32 = hh + s1 + ch + SHA256_K[i] + w[i]
-            let s0: u32 = rotr32(a, 2u32) ^ rotr32(a, 13u32) ^ rotr32(a, 22u32)
-            let maj: u32 = (a & b0) ^ (a & c) ^ (b0 & c)
-            let temp2: u32 = s0 + maj
-
-            hh = g
-            g = f
-            f = e
-            e = d + temp1
-            d = c
-            c = b0
-            b0 = a
-            a = temp1 + temp2
-        }
-
-        h[0] = h[0] + a
-        h[1] = h[1] + b0
-        h[2] = h[2] + c
-        h[3] = h[3] + d
-        h[4] = h[4] + e
-        h[5] = h[5] + f
-        h[6] = h[6] + g
-        h[7] = h[7] + hh
+        h = compress_block(mut h, mut w)
     }
+
+    let rem: u64 = total_len - full_blocks * 64u64
+    let tail: [u8; 64] = [0u8; 64]
+    let tail_base: u64 = full_blocks * 64u64
+    for i in 0..rem {
+        tail[i] = data[tail_base + i]
+    }
+    tail[rem] = 0x80u8
+
+    if rem >= 56u64 {
+        for i in 0u64..16u64 {
+            let off: u64 = i * 4u64
+            w[i] = (tail[off].to_u32() << 24u32)
+                | (tail[off + 1u64].to_u32() << 16u32)
+                | (tail[off + 2u64].to_u32() << 8u32)
+                | tail[off + 3u64].to_u32()
+        }
+        h = compress_block(mut h, mut w)
+        for i in 0u64..56u64 {
+            tail[i] = 0u8
+        }
+    }
+
+    tail[56] = ((bit_len >> 56u64) & 0xffu64).to_u8()
+    tail[57] = ((bit_len >> 48u64) & 0xffu64).to_u8()
+    tail[58] = ((bit_len >> 40u64) & 0xffu64).to_u8()
+    tail[59] = ((bit_len >> 32u64) & 0xffu64).to_u8()
+    tail[60] = ((bit_len >> 24u64) & 0xffu64).to_u8()
+    tail[61] = ((bit_len >> 16u64) & 0xffu64).to_u8()
+    tail[62] = ((bit_len >> 8u64) & 0xffu64).to_u8()
+    tail[63] = (bit_len & 0xffu64).to_u8()
+
+    for i in 0u64..16u64 {
+        let off: u64 = i * 4u64
+        w[i] = (tail[off].to_u32() << 24u32)
+            | (tail[off + 1u64].to_u32() << 16u32)
+            | (tail[off + 2u64].to_u32() << 8u32)
+            | tail[off + 3u64].to_u32()
+    }
+    h = compress_block(mut h, mut w)
 
     let out: [u8; 32] = [0u8; 32]
     for i in 0u64..8u64 {
@@ -213,13 +244,13 @@ pub fn derive_device_identity(
     browser_family: str,
     device_class: str,
 ) -> DeviceIdentity {
-    // 1. Hardware bucket: platform, arch, CPU cores, memory, touch, color depth.
+    // 1. Hardware bucket: platform, arch, CPU cores, memory, touch, color depth, audio hardware.
     // Deliberately excludes DPR (changes on zoom) and screen dimensions (change when docking).
     let hw = std.bytes.Bytes.with_capacity(256u64)
     let hw_count: u64 = 0u64
     let vol = std.bytes.Bytes.with_capacity(128u64)
 
-    if req.device.clone() is .Some(d) {
+    if req.device is .Some(d) {
         if push_field(mut hw, "platform", d.platform) { hw_count = hw_count + 1u64 }
         if push_field(mut hw, "arch", d.arch) { hw_count = hw_count + 1u64 }
         if push_u64_field(mut hw, "cores", d.hardware_concurrency) { hw_count = hw_count + 1u64 }
@@ -227,6 +258,8 @@ pub fn derive_device_identity(
         if push_u64_field(mut hw, "touch", d.max_touch_points) { hw_count = hw_count + 1u64 }
         if push_u64_field(mut hw, "cd", d.color_depth) { hw_count = hw_count + 1u64 }
         if push_field(mut hw, "gamut", d.color_gamut) { hw_count = hw_count + 1u64 }
+        if push_u64_field(mut hw, "asr", d.audio_sample_rate) { hw_count = hw_count + 1u64 }
+        if push_u64_field(mut hw, "ach", d.audio_channels) { hw_count = hw_count + 1u64 }
         // Volatile display diagnostics go into observation_id only.
         let _ = push_u64_field(mut vol, "sw", d.screen_width)
         let _ = push_u64_field(mut vol, "sh", d.screen_height)
@@ -242,10 +275,12 @@ pub fn derive_device_identity(
     let ren = std.bytes.Bytes.with_capacity(256u64)
     let ren_count: u64 = 0u64
 
-    if req.graphics.clone() is .Some(g) {
+    if req.graphics is .Some(g) {
         if push_field(mut gfx, "glv", g.webgl_vendor) { gfx_count = gfx_count + 1u64 }
         if push_field(mut gfx, "glr", g.webgl_renderer) { gfx_count = gfx_count + 1u64 }
         if push_field(mut gfx, "glcaps", g.webgl_caps_hash) { gfx_count = gfx_count + 1u64 }
+        if push_field(mut gfx, "glext", g.webgl_extensions_hash) { gfx_count = gfx_count + 1u64 }
+        if push_field(mut gfx, "glprec", g.webgl_precision_hash) { gfx_count = gfx_count + 1u64 }
         if push_field(mut gfx, "gpuv", g.webgpu_vendor) { gfx_count = gfx_count + 1u64 }
         if push_field(mut gfx, "gpua", g.webgpu_arch) { gfx_count = gfx_count + 1u64 }
         if push_field(mut gfx, "gpul", g.webgpu_limits_hash) { gfx_count = gfx_count + 1u64 }
@@ -268,7 +303,7 @@ pub fn derive_device_identity(
     // Deliberately excludes timezone_offset_min so Daylight Saving Time transitions do not drift ID!
     let loc = std.bytes.Bytes.with_capacity(128u64)
     let loc_count: u64 = 0u64
-    // 5. Browser engine bucket: OS + browser family + JS math engine signature.
+    // 5. Browser engine bucket: OS + browser family + JS engine + math signature.
     let brw = std.bytes.Bytes.with_capacity(128u64)
     let brw_count: u64 = 0u64
     if os_name != "Unknown" {
@@ -284,13 +319,14 @@ pub fn derive_device_identity(
         brw_count = brw_count + 1u64
     }
 
-    if req.browser.clone() is .Some(b) {
+    if req.browser is .Some(b) {
         if push_field(mut loc, "tz", b.timezone) { loc_count = loc_count + 1u64 }
         if push_field(mut loc, "lang", b.language) { loc_count = loc_count + 1u64 }
         if push_field(mut loc, "cal", b.calendar) { loc_count = loc_count + 1u64 }
         if push_field(mut loc, "num", b.numbering_system) { loc_count = loc_count + 1u64 }
         if push_field(mut loc, "voices", b.voices_hash) { loc_count = loc_count + 1u64 }
         if push_field(mut brw, "math", b.math_hash) { brw_count = brw_count + 1u64 }
+        if push_field(mut brw, "jse", b.js_engine) { brw_count = brw_count + 1u64 }
         let _ = push_i64_field(mut vol, "tzo", b.timezone_offset_min)
     }
 
@@ -298,7 +334,7 @@ pub fn derive_device_identity(
     let net = std.bytes.Bytes.with_capacity(256u64)
     let net_count: u64 = 0u64
     let credential_id: Option<str> = .None
-    if req.network.clone() is .Some(n) {
+    if req.network is .Some(n) {
         if push_field(mut net, "proto", n.http_protocol) { net_count = net_count + 1u64 }
         if push_field(mut net, "tls", n.tls_version) { net_count = net_count + 1u64 }
         if push_field(mut net, "cipher", n.tls_cipher) { net_count = net_count + 1u64 }
@@ -351,7 +387,7 @@ pub fn derive_device_identity(
         let cov: u64 = std.num.min(44u64 + total_client_signals * 5u64, 78u64)
         ("bp_dev_", "moderate", cov)
     } else {
-        if req.browser.clone() is .Some(b) {
+        if req.browser is .Some(b) {
             let _ = push_field(mut seed, "ua", b.user_agent)
             let _ = push_field(mut seed, "ch_ua", b.ch_ua)
             let _ = push_field(mut seed, "ch_plat", b.ch_platform)

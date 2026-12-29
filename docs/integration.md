@@ -31,7 +31,7 @@ bloodprint_identify_v2(input_ptr: i32, input_len: i32, output_ptr: i32, output_c
 
 ## 3. TypeScript SDK & Non-Blocking Browser Collector
 
-Install `@hematype/bloodprint` or load the pre-warmed CDN bundle (`https://bloodprint.dev/bp.js`, rolling v2 `https://bloodprint.dev/bp/v2.js`, or immutable `https://bloodprint.dev/bp/v2.3.0.js`):
+Install `@hematype/bloodprint` or load the pre-warmed CDN bundle (`https://bloodprint.dev/bp.js`, rolling v2 `https://bloodprint.dev/bp/v2.js`, or immutable `https://bloodprint.dev/bp/v2.4.0.js`):
 
 ```html
 <link rel="preconnect" href="https://bloodprint.dev" crossorigin>
@@ -69,8 +69,8 @@ import { createBloodprintProxy } from "@hematype/bloodprint/cloudflare";
 const proxy = createBloodprintProxy({
   proxyKeyId: env.BLOODPRINT_PROXY_KEY_ID,
   proxySecret: env.BLOODPRINT_PROXY_SECRET,
-  mountPath: "/_bp",
+  prefix: "/_bp",
 });
 ```
 
-Requests to `/_bp/bp.js` stream the collector from Bloodprint, and requests to `/_bp/collect` attach an HMAC-SHA256 `X-Bloodprint-Edge` header before forwarding to Hematype Cloud.
+Requests to `/_bp/bp.js` stream the collector from Bloodprint, and requests to `/_bp/collect` attach an HMAC-SHA256 `X-Bloodprint-Edge` header before forwarding to Bloodprint Cloud.

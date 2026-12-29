@@ -25,6 +25,12 @@ export interface DeviceSignals {
   incognito_likely?: boolean;
   cookies_enabled?: boolean;
   client_net_rtt_ms?: number;
+  audio_sample_rate?: number;
+  audio_channels?: number;
+  pdf_viewer_enabled?: boolean;
+  any_hover?: boolean;
+  client_clock_unix?: number;
+  timezone_dst_mismatch?: boolean;
 }
 
 export interface BrowserSignals {
@@ -42,12 +48,16 @@ export interface BrowserSignals {
   math_hash?: string;
   voices_count?: number;
   voices_hash?: string;
+  js_engine?: "v8" | "spidermonkey" | "jsc";
 }
 
 export interface GraphicsSignals {
   webgl_vendor?: string;
   webgl_renderer?: string;
   webgl_caps_hash?: string;
+  webgl_extensions_hash?: string;
+  webgl_precision_hash?: string;
+  worker_webgl_mismatch?: boolean;
   webgpu_vendor?: string;
   webgpu_arch?: string;
   webgpu_limits_hash?: string;
@@ -75,6 +85,10 @@ export interface AutomationSignals {
   native_fn_tampered?: boolean;
   prototype_lies_count?: number;
   eval_length_anomaly?: boolean;
+  own_prop_lies_count?: number;
+  webdriver_descriptor_tampered?: boolean;
+  headless_window_geometry?: boolean;
+  bidi_or_stealth_detected?: boolean;
 }
 
 export interface BehaviorSignals {
@@ -86,6 +100,12 @@ export interface BehaviorSignals {
   center_click_ratio_x100?: number;
   fast_fitts_ratio_x100?: number;
   apparent_jump_count?: number;
+  untrusted_events?: number;
+  zero_movement_move_ratio_x100?: number;
+  median_click_hold_ms?: number;
+  sub10ms_click_hold_ratio_x100?: number;
+  dead_still_think_pauses?: number;
+  scroll_synthetic_ratio_x100?: number;
   key_events?: number;
   median_key_hold_ms?: number;
   sub10ms_hold_ratio_x100?: number;
@@ -97,6 +117,8 @@ export interface BehaviorSignals {
   session_handoff_detected?: boolean;
   visibility_switches?: number;
   paste_detected?: boolean;
+  paste_field_count?: number;
+  hesitation_before_submit_ms?: number;
   dwell_ms?: number;
   active_call_or_screenshare?: boolean;
 }
@@ -113,7 +135,16 @@ export interface NetworkSignals {
   mtls_verified?: boolean;
   ja3_hash?: string;
   ja4_hash?: string;
+  ja4_browser_ratio_x100?: number;
+  ja4_heuristic_ratio_x100?: number;
+  cf_bot_score?: number;
+  cf_verified_bot?: boolean;
+  cf_signed_agent?: boolean;
+  cf_corporate_proxy?: boolean;
+  verified_bot_category?: string;
   client_rtt_ms?: number;
+  request_priority?: string;
+  accept_encoding?: string;
   edge_timezone?: string;
   asn?: number;
   as_org?: string;
@@ -122,6 +153,9 @@ export interface NetworkSignals {
   is_vpn?: boolean;
   is_proxy?: boolean;
   is_tor?: boolean;
+  privacy_relay?: boolean;
+  sec_fetch_present?: boolean;
+  accept_language_present?: boolean;
   accept_prefers_markdown?: boolean;
   foil_aap_present?: boolean;
   signature_agent?: string;
@@ -173,6 +207,8 @@ export interface TransactionContext {
 }
 
 export interface AgentMandate {
+  /** Signed JWS mandate token (Stripe SPT, Google AP2, Visa TAP, Mastercard Agent Pay). */
+  token?: string;
   agent_id?: string;
   max_amount_minor?: number;
   currency?: string;
@@ -188,11 +224,33 @@ export interface VelocitySignals {
   accounts_on_device_24h?: number;
   failed_logins_1h?: number;
   payments_1h?: number;
+  signups_1h?: number;
   distinct_ips_24h?: number;
 }
 
 export type PolicyProfile = "default" | "strict_banking" | "agent_commerce";
 export type PolicyMode = "enforce" | "shadow" | "signals_only";
+export type CapBehavior = "hard_cap" | "soft_cap_alert";
+export type DecisionEffect = "allow" | "step_up" | "hold" | "block";
+
+export interface CustomPolicyRule {
+  id: string;
+  journey?: ActionKind | "*";
+  actor_kind?:
+    | "human"
+    | "ai_agent"
+    | "crawler"
+    | "automation_bot"
+    | "monitoring"
+    | "unknown"
+    | "*";
+  require_reason?: string;
+  min_risk_score?: number;
+  min_amount_minor?: number;
+  effect: DecisionEffect;
+  mode?: "enforce" | "shadow";
+  enabled?: boolean;
+}
 
 export interface PolicyOptions {
   profile?: PolicyProfile;
@@ -203,6 +261,13 @@ export interface PolicyOptions {
   hold_threshold?: number;
   step_up_threshold?: number;
   high_value_minor?: number;
+  cap_behavior?: CapBehavior;
+  /**
+   * Selective Day-31 rule ramp: when `mode: "shadow"`, rules listed here still enforce
+   * live while all other rules remain shadow-scored.
+   */
+  enforced_rules?: string[];
+  custom_rules?: CustomPolicyRule[];
 }
 
 export interface EvaluateInput {
@@ -220,6 +285,8 @@ export interface EvaluateInput {
   mandate?: AgentMandate;
   velocity?: VelocitySignals;
   policy?: PolicyOptions;
+  subject?: { account_ref?: string };
+  outcome?: { failed_login?: boolean };
 }
 
 export interface DeviceSummary {
@@ -279,6 +346,7 @@ export interface RuntimeSummary {
   headless: boolean;
   datacenter_origin: boolean;
   proxy_or_vpn: boolean;
+  privacy_relay?: boolean;
   timezone_mismatch: boolean;
   incognito: boolean;
   mtls_verified: boolean;
@@ -319,6 +387,8 @@ export interface DecisionResult {
   policy_profile: string;
   risk_score: number | null;
   risk_band: "low" | "moderate" | "elevated" | "high" | "critical" | null;
+  decision_confidence?: number;
+  false_positive_risk?: "low" | "moderate" | "elevated";
   reasons: string[];
   rule_hits: Array<{ rule_id: string; effect: string; reason: string }>;
   factors: Array<{
@@ -331,7 +401,7 @@ export interface DecisionResult {
 
 export interface DeviceHistory {
   device_id: string;
-  match_status: "exact" | "fuzzy_drift" | "new_device";
+  match_status: "exact_matched" | "fuzzy_matched" | "new_device";
   drift_components: string[];
   visit_count: number;
   first_seen_at: number;
@@ -342,7 +412,16 @@ export interface DeviceHistory {
 export interface EvaluationResponse {
   id: string;
   plan: string;
-  transport_provenance: "sealed_browser_receipt" | "direct_request";
+  transport_provenance:
+    | "first_party_proxy"
+    | "sealed_browser_receipt"
+    | "direct_request";
+  mandate_assurance?: "cryptographic" | "declared" | "unverified";
+  mandate_verification?: {
+    status: string;
+    protocol: string | null;
+    issuer: string | null;
+  };
   version: 2;
   engine: string;
   status: "complete" | "partial";
@@ -357,9 +436,12 @@ export interface EvaluationResponse {
   device_history?: DeviceHistory;
 }
 
+export type ConsortiumPool = "commercial" | "financial_314b";
+
 export interface ConsortiumConsent {
   contribute: boolean;
   consume: boolean;
+  pool?: ConsortiumPool;
 }
 
 export interface PolicyResponse {
@@ -369,18 +451,17 @@ export interface PolicyResponse {
 }
 
 export interface SimulatePolicyResponse {
-  evaluated_count: number;
-  changed_count: number;
-  current_distribution: Record<string, number>;
-  simulated_distribution: Record<string, number>;
-  changes: Array<{
-    evaluation_id: string;
-    device_id: string;
-    action: string;
-    risk_score: number;
-    from: string;
-    to: string;
-  }>;
+  sample_size: number;
+  candidate_thresholds: {
+    step_up_threshold: number;
+    hold_threshold: number;
+    block_threshold: number;
+    block_unverified_agents: boolean;
+    enforced_rules?: string[];
+  };
+  changed_decisions: number;
+  before_distribution: Record<string, number>;
+  after_distribution: Record<string, number>;
 }
 
 export interface EvaluationAuditRow {
@@ -389,12 +470,15 @@ export interface EvaluationAuditRow {
   action: string;
   actor_kind: string;
   actor_name: string | null;
-  decision_action: string;
-  would_decide: string;
-  gated_from: string | null;
-  shadow_mode: number;
+  identity_assurance: string;
   risk_score: number;
+  enforced_action: string;
+  would_decide: string;
+  shadow_mode: number;
+  policy_profile: string;
+  gated_from: string | null;
   reasons_json: string;
+  rule_hits_json: string;
   created_at: number;
 }
 
@@ -402,12 +486,22 @@ export interface LiftAnalyticsResponse {
   window_days: number;
   total_evaluations: number;
   shadow_evaluations: number;
-  projected_would_block: number;
-  projected_would_hold: number;
-  projected_would_step_up: number;
-  confirmed_fraud_caught: number;
-  confirmed_false_positives: number;
-  label_maturity_note?: string;
+  projected_rates_pct: {
+    block: number;
+    hold: number;
+    step_up: number;
+    total_intervention: number;
+  };
+  outcomes: {
+    labeled_events: number;
+    confirmed_fraud_caught: number;
+    confirmed_fraud_missed: number;
+    false_positives: number;
+    false_positives_per_fraud_caught: number | null;
+  };
+  label_maturity: string;
+  actor_breakdown: Record<string, number>;
+  top_firing_rules: Array<{ rule_id: string; count: number }>;
 }
 
 export interface ListEntry {
@@ -418,6 +512,7 @@ export interface ListEntry {
   reason: string;
   owner: string;
   expires_at: number;
+  hit_count: number;
   created_at: number;
 }
 
@@ -457,6 +552,7 @@ export interface CreatedWebhookEndpoint extends WebhookEndpoint {
 
 export interface WebhookDelivery {
   id: string;
+  delivery_id?: string;
   endpoint_id: string;
   event_id: string;
   event_type: string;
@@ -501,6 +597,45 @@ export interface FeedbackResponse {
   label: FeedbackLabel;
   assessment: string;
   confidence: string;
+}
+
+export interface TenantDomain {
+  id: string;
+  hostname: string;
+  status: "pending" | "verified";
+  cname_target: string;
+  verification_token: string;
+  created_at: number;
+  verified_at: number | null;
+}
+
+export interface ProxyKeyInfo {
+  key_id: string;
+  secret?: string;
+  created_at: number;
+}
+
+export interface EvidencePackResponse {
+  schema_version: string;
+  engine: string;
+  generated_at: string;
+  window_days: number;
+  intended_use: string;
+  limitations: string[];
+  active_policy: Record<string, unknown>;
+  consortium: ConsortiumConsent;
+  summary: {
+    total_evaluations: number;
+    shadow_evaluations: number;
+    decision_distribution: Record<string, number>;
+    actor_distribution: Record<string, number>;
+    confidence_gate_downgrades: number;
+    lift: Pick<
+      LiftAnalyticsResponse,
+      "projected_rates_pct" | "outcomes" | "label_maturity"
+    >;
+  };
+  zero_pii_attestation: boolean;
 }
 
 export interface BloodprintClientOptions {

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 namespace bloodprint
 
-// Open-Core L2-L3 Public Identification:
+// Open-Core L2-L3 Public Identification (v2.4):
 // - Pure-Blood browser, OS, and device-class parser
-// - Public 2026 AI Agent Registry + wire-accurate protocol/signature parsing
-// - Known search/SEO/link-preview crawlers, monitors, and standard CLI/headless bots
-// - Non-punitive environment integrity observations (consistent | inconsistent | restricted | unavailable)
-// Contains ZERO risk scoring weights, behavioral biometrics scoring, scam rules, or L5 decisioning.
+// - Fast-path pre-filtered Public Bot, Crawler & Major AI Agent Registry
+// - Non-punitive baseline environment integrity observations
+// Proprietary stealth-driver threat intel, anti-evasion heuristics, behavioral
+// kinematics, APP-scam rules, and L5 decisioning live exclusively in Bloodprint Cloud.
 
 priv const MAX_IDENTIFY_INPUT_BYTES: u64 = 65536
 
@@ -68,12 +68,51 @@ priv fn parse_device_class(ua_l: str, ch_mobile: Option<bool>, os: str, browser:
     "unknown"
 }
 
+/// Fast-path pre-filter: skips public actor registry checks on standard human browser UAs
+/// when no Signature-Agent header is present and no public bot/agent marker appears.
+priv fn is_likely_plain_browser_ua(ua_l: str, sig_l: str) -> bool {
+    if !sig_l.is_empty() || ua_l.is_empty() { return false }
+    if !ua_l.starts_with("mozilla/5.0 (") { return false }
+    !(ua_l.contains("bot")
+        || ua_l.contains("agent")
+        || ua_l.contains("compatible")
+        || ua_l.contains("headless")
+        || ua_l.contains("crawl")
+        || ua_l.contains("spider")
+        || ua_l.contains("fetch")
+        || ua_l.contains("http")
+        || ua_l.contains("claude")
+        || ua_l.contains("gpt")
+        || ua_l.contains("openai")
+        || ua_l.contains("skydive")
+        || ua_l.contains("codex")
+        || ua_l.contains("grok")
+        || ua_l.contains("perplexity")
+        || ua_l.contains("mariner")
+        || ua_l.contains("mistral")
+        || ua_l.contains("browserbase")
+        || ua_l.contains("playwright")
+        || ua_l.contains("puppeteer")
+        || ua_l.contains("selenium")
+        || ua_l.contains("webdriver")
+        || ua_l.contains("datadog")
+        || ua_l.contains("synthetics")
+        || ua_l.contains("pingdom")
+        || ua_l.contains("facebookexternalhit")
+        || ua_l.contains("whatsapp")
+        || ua_l.contains("telegram")
+        || ua_l.contains("foil"))
+}
+
 priv fn match_public_actor(ua_l: str, sig_l: str, sig_raw: str) -> Option<AgentMatch> {
+    if is_likely_plain_browser_ua(ua_l, sig_l) { return .None }
     let combined = if !sig_l.is_empty() { "$sig_l $ua_l" } else { ua_l.clone() }
     if combined.is_empty() { return .None }
 
+    // --- 1. Major Public Lab AI Agents ---
     if combined.contains("chatgpt-operator") || combined.contains("openai-operator")
-        || combined.contains("chatgpt.com/operator") || sig_l.contains("chatgpt.com") {
+        || combined.contains("chatgpt-agent") || combined.contains("chatgpt.com/operator")
+        || sig_l.contains("chatgpt.com") {
         return .Some(AgentMatch { kind: "ai_agent", name: "ChatGPT Agent", provider: "OpenAI", category: "autonomous_browser", harness: .Some("openai_cloud_browser") })
     }
     if combined.contains("chatgpt-user") {
@@ -91,7 +130,7 @@ priv fn match_public_actor(ua_l: str, sig_l: str, sig_raw: str) -> Option<AgentM
     if combined.contains("codex") {
         return .Some(AgentMatch { kind: "ai_agent", name: "Codex", provider: "OpenAI", category: "coding_agent", harness: .Some("codex_cli") })
     }
-    if combined.contains("claude-agent") {
+    if combined.contains("claude-agent") || sig_l.contains("claude.ai") {
         return .Some(AgentMatch { kind: "ai_agent", name: "Claude Agent", provider: "Anthropic", category: "autonomous_browser", harness: .Some("anthropic_hosted_browser") })
     }
     if combined.contains("claude-code") || combined.contains("claudecode") {
@@ -109,11 +148,17 @@ priv fn match_public_actor(ua_l: str, sig_l: str, sig_raw: str) -> Option<AgentM
     if combined.contains("claudebot") || combined.contains("anthropic-ai") {
         return .Some(AgentMatch { kind: "ai_agent", name: "ClaudeBot", provider: "Anthropic", category: "ai_training", harness: .None })
     }
+    if combined.contains("project-mariner") || combined.contains("mariner-agent") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Project Mariner", provider: "Google", category: "autonomous_browser", harness: .Some("mariner") })
+    }
     if combined.contains("google-agent") || sig_l.contains("agent.bot.goog") {
         return .Some(AgentMatch { kind: "ai_agent", name: "Google Agent", provider: "Google", category: "autonomous_browser", harness: .Some("google_agent") })
     }
     if combined.contains("google-cloudvertexbot") {
         return .Some(AgentMatch { kind: "ai_agent", name: "Google CloudVertexBot", provider: "Google", category: "ai_crawler", harness: .None })
+    }
+    if combined.contains("grok-deepsearch") || combined.contains("grokbot") || combined.contains("xai-bot") {
+        return .Some(AgentMatch { kind: "ai_agent", name: "Grok Bot", provider: "xAI", category: "interactive_agent", harness: .Some("grok") })
     }
     if combined.contains("perplexity-user") {
         return .Some(AgentMatch { kind: "ai_agent", name: "Perplexity-User", provider: "Perplexity", category: "interactive_agent", harness: .Some("perplexity") })
@@ -151,63 +196,33 @@ priv fn match_public_actor(ua_l: str, sig_l: str, sig_raw: str) -> Option<AgentM
     if combined.contains("ccbot") {
         return .Some(AgentMatch { kind: "ai_agent", name: "CCBot", provider: "Common Crawl", category: "ai_training", harness: .None })
     }
-    if combined.contains("googlebot") {
-        return .Some(AgentMatch { kind: "crawler", name: "Googlebot", provider: "Google", category: "search_crawler", harness: .None })
-    }
-    if combined.contains("bingbot") {
-        return .Some(AgentMatch { kind: "crawler", name: "Bingbot", provider: "Microsoft", category: "search_crawler", harness: .None })
-    }
-    if combined.contains("applebot") {
-        return .Some(AgentMatch { kind: "crawler", name: "Applebot", provider: "Apple", category: "search_crawler", harness: .None })
-    }
-    if combined.contains("duckduckbot") {
-        return .Some(AgentMatch { kind: "crawler", name: "DuckDuckBot", provider: "DuckDuckGo", category: "search_crawler", harness: .None })
-    }
-    if combined.contains("yandexbot") {
-        return .Some(AgentMatch { kind: "crawler", name: "YandexBot", provider: "Yandex", category: "search_crawler", harness: .None })
-    }
-    if combined.contains("slackbot") {
-        return .Some(AgentMatch { kind: "crawler", name: "Slackbot", provider: "Slack", category: "link_preview", harness: .None })
-    }
-    if combined.contains("twitterbot") {
-        return .Some(AgentMatch { kind: "crawler", name: "Twitterbot", provider: "X", category: "link_preview", harness: .None })
-    }
-    if combined.contains("facebookexternalhit") {
-        return .Some(AgentMatch { kind: "crawler", name: "Meta Link Preview", provider: "Meta", category: "link_preview", harness: .None })
-    }
-    if combined.contains("discordbot") {
-        return .Some(AgentMatch { kind: "crawler", name: "Discordbot", provider: "Discord", category: "link_preview", harness: .None })
-    }
-    if combined.contains("datadog") || combined.contains("synthetics") {
-        return .Some(AgentMatch { kind: "monitoring", name: "Datadog Synthetics", provider: "Datadog", category: "uptime_monitor", harness: .Some("datadog") })
-    }
-    if combined.contains("pingdom") {
-        return .Some(AgentMatch { kind: "monitoring", name: "Pingdom", provider: "SolarWinds", category: "uptime_monitor", harness: .None })
-    }
-    if combined.contains("uptimerobot") {
-        return .Some(AgentMatch { kind: "monitoring", name: "UptimeRobot", provider: "UptimeRobot", category: "uptime_monitor", harness: .None })
-    }
-    if combined.contains("playwright") {
-        return .Some(AgentMatch { kind: "automation_bot", name: "Playwright", provider: "Microsoft", category: "headless_browser", harness: .Some("playwright") })
-    }
-    if combined.contains("puppeteer") {
-        return .Some(AgentMatch { kind: "automation_bot", name: "Puppeteer", provider: "Google", category: "headless_browser", harness: .Some("puppeteer") })
-    }
-    if combined.contains("selenium") || combined.contains("webdriver") {
-        return .Some(AgentMatch { kind: "automation_bot", name: "Selenium WebDriver", provider: "Selenium", category: "browser_automation", harness: .Some("selenium") })
-    }
-    if combined.contains("headlesschrome") {
-        return .Some(AgentMatch { kind: "automation_bot", name: "HeadlessChrome", provider: "Chromium", category: "headless_browser", harness: .Some("headless_chrome") })
-    }
-    if combined.contains("curl/") {
-        return .Some(AgentMatch { kind: "automation_bot", name: "curl", provider: "curl", category: "http_client", harness: .Some("curl") })
-    }
-    if combined.contains("python-requests") || combined.contains("python-urllib") || combined.contains("python-httpx") {
-        return .Some(AgentMatch { kind: "automation_bot", name: "Python HTTP Client", provider: "Python", category: "http_client", harness: .Some("python_http") })
-    }
-    if combined.contains("go-http-client") {
-        return .Some(AgentMatch { kind: "automation_bot", name: "Go HTTP Client", provider: "Go", category: "http_client", harness: .Some("go_http") })
-    }
+
+    // --- 2. Standard Search & Link-Preview Crawlers ---
+    if combined.contains("googlebot") { return .Some(AgentMatch { kind: "crawler", name: "Googlebot", provider: "Google", category: "search_crawler", harness: .None }) }
+    if combined.contains("bingbot") { return .Some(AgentMatch { kind: "crawler", name: "Bingbot", provider: "Microsoft", category: "search_crawler", harness: .None }) }
+    if combined.contains("applebot") { return .Some(AgentMatch { kind: "crawler", name: "Applebot", provider: "Apple", category: "search_crawler", harness: .None }) }
+    if combined.contains("duckduckbot") { return .Some(AgentMatch { kind: "crawler", name: "DuckDuckBot", provider: "DuckDuckGo", category: "search_crawler", harness: .None }) }
+    if combined.contains("yandexbot") { return .Some(AgentMatch { kind: "crawler", name: "YandexBot", provider: "Yandex", category: "search_crawler", harness: .None }) }
+    if combined.contains("slackbot") { return .Some(AgentMatch { kind: "crawler", name: "Slackbot", provider: "Slack", category: "link_preview", harness: .None }) }
+    if combined.contains("twitterbot") { return .Some(AgentMatch { kind: "crawler", name: "Twitterbot", provider: "X", category: "link_preview", harness: .None }) }
+    if combined.contains("facebookexternalhit") { return .Some(AgentMatch { kind: "crawler", name: "Meta Link Preview", provider: "Meta", category: "link_preview", harness: .None }) }
+    if combined.contains("discordbot") { return .Some(AgentMatch { kind: "crawler", name: "Discordbot", provider: "Discord", category: "link_preview", harness: .None }) }
+    if combined.contains("telegrambot") { return .Some(AgentMatch { kind: "crawler", name: "TelegramBot", provider: "Telegram", category: "link_preview", harness: .None }) }
+
+    // --- 3. Synthetic Monitoring ---
+    if combined.contains("datadog") || combined.contains("synthetics") { return .Some(AgentMatch { kind: "monitoring", name: "Datadog Synthetics", provider: "Datadog", category: "uptime_monitor", harness: .Some("datadog") }) }
+    if combined.contains("pingdom") { return .Some(AgentMatch { kind: "monitoring", name: "Pingdom", provider: "SolarWinds", category: "uptime_monitor", harness: .None }) }
+    if combined.contains("uptimerobot") { return .Some(AgentMatch { kind: "monitoring", name: "UptimeRobot", provider: "UptimeRobot", category: "uptime_monitor", harness: .None }) }
+
+    // --- 4. Standard Self-Declared Headless & HTTP Clients ---
+    if combined.contains("playwright") { return .Some(AgentMatch { kind: "automation_bot", name: "Playwright", provider: "Microsoft", category: "headless_browser", harness: .Some("playwright") }) }
+    if combined.contains("puppeteer") { return .Some(AgentMatch { kind: "automation_bot", name: "Puppeteer", provider: "Google", category: "headless_browser", harness: .Some("puppeteer") }) }
+    if combined.contains("selenium") || combined.contains("webdriver") { return .Some(AgentMatch { kind: "automation_bot", name: "Selenium WebDriver", provider: "Selenium", category: "browser_automation", harness: .Some("selenium") }) }
+    if combined.contains("headlesschrome") { return .Some(AgentMatch { kind: "automation_bot", name: "HeadlessChrome", provider: "Chromium", category: "headless_browser", harness: .Some("headless_chrome") }) }
+    if combined.contains("curl/") { return .Some(AgentMatch { kind: "automation_bot", name: "curl", provider: "curl", category: "http_client", harness: .Some("curl") }) }
+    if combined.contains("python-requests") || combined.contains("python-urllib") || combined.contains("python-httpx") { return .Some(AgentMatch { kind: "automation_bot", name: "Python HTTP Client", provider: "Python", category: "http_client", harness: .Some("python_http") }) }
+    if combined.contains("go-http-client") { return .Some(AgentMatch { kind: "automation_bot", name: "Go HTTP Client", provider: "Go", category: "http_client", harness: .Some("go_http") }) }
+
     if !sig_raw.is_empty() {
         return .Some(AgentMatch {
             kind: "ai_agent",
@@ -249,22 +264,66 @@ priv fn or_else_str(opt: Option<str>, fallback: str) -> Option<str> {
 }
 
 /// Public open-core v2 identification entry point:
-/// Computes cookieless device_id + 5 component buckets + public bot/crawler/AI agent
-/// classification + non-punitive integrity observations. Zero L5 decision logic.
+/// Computes cookieless device_id + 6 component buckets + public bot/crawler/AI agent
+/// classification + baseline integrity observations. Zero stealth/behavioral/L5 logic.
 pub fn identify_v2(input: str) -> Option<str> {
     if input.len() == 0u64 || input.len() > MAX_IDENTIFY_INPUT_BYTES { return .None }
     let req: IdentifyRequest = std.json.decode(input) catch { std.json.Bad { .. } => return .None }
     if req.version != 2u64 { return .None }
 
-    let ua = if req.browser.clone() is .Some(b) { b.user_agent ?? "" } else { "" }
-    let ch_ua = if req.browser.clone() is .Some(b) { b.ch_ua ?? "" } else { "" }
-    let ch_platform = if req.browser.clone() is .Some(b) { b.ch_platform ?? "" } else { "" }
-    let ch_mobile: Option<bool> = if req.browser.clone() is .Some(b) { b.ch_mobile } else { .None }
-    let browser_tz = if req.browser.clone() is .Some(b) { b.timezone ?? "" } else { "" }
-    let nav_platform = if req.device.clone() is .Some(d) { d.platform ?? "" } else { "" }
-    let sig_agent = if req.network.clone() is .Some(n) { n.signature_agent ?? "" } else { "" }
-    let sig_verified = if req.network.clone() is .Some(n) { n.signature_verified ?? false } else { false }
-    let sig_protocol: Option<str> = if req.network.clone() is .Some(n) { n.signature_protocol } else { .None }
+    let ua = ""
+    let ch_ua = ""
+    let ch_platform = ""
+    let ch_mobile: Option<bool> = .None
+    let browser_tz = ""
+    if req.browser.clone() is .Some(b) {
+        ua = b.user_agent ?? ""
+        ch_ua = b.ch_ua ?? ""
+        ch_platform = b.ch_platform ?? ""
+        ch_mobile = b.ch_mobile
+        browser_tz = b.timezone ?? ""
+    }
+
+    let nav_platform = ""
+    let incognito = false
+    if req.device.clone() is .Some(d) {
+        nav_platform = d.platform ?? ""
+        incognito = d.incognito_likely ?? false
+    }
+
+    let sig_agent = ""
+    let sig_verified = false
+    let sig_protocol: Option<str> = .None
+    let edge_tz = ""
+    let mtls_verified = false
+    let datacenter = false
+    let is_tor = false
+    let proxy_or_vpn = false
+    let tls_fingerprint: Option<str> = .None
+    let http_protocol: Option<str> = .None
+    let tls_version: Option<str> = .None
+    let as_org: Option<str> = .None
+    let country: Option<str> = .None
+    let foil_aap = false
+    if req.network.clone() is .Some(n) {
+        sig_agent = n.signature_agent ?? ""
+        sig_verified = n.signature_verified ?? false
+        sig_protocol = n.signature_protocol
+        edge_tz = n.edge_timezone ?? ""
+        mtls_verified = n.mtls_verified ?? false
+        datacenter = n.is_datacenter ?? false
+        is_tor = (n.is_tor ?? false) || (n.country == .Some("T1"))
+        proxy_or_vpn = (n.is_vpn ?? false) || (n.is_proxy ?? false) || is_tor
+        tls_fingerprint = if n.ja4_hash.is_some() { n.ja4_hash }
+            else if n.ja3_hash.is_some() { n.ja3_hash }
+            else if n.tls_extensions_sha1.is_some() { n.tls_extensions_sha1 }
+            else { n.tls_ciphers_sha1 }
+        http_protocol = n.http_protocol
+        tls_version = n.tls_version
+        as_org = n.as_org
+        country = n.country
+        foil_aap = n.foil_aap_present ?? false
+    }
 
     let ua_l = to_ascii_lower(ua)
     let ch_ua_l = to_ascii_lower(ch_ua)
@@ -342,7 +401,6 @@ pub fn identify_v2(input: str) -> Option<str> {
         flags.push("ua_platform_mismatch")
     }
 
-    let edge_tz = if req.network.clone() is .Some(n) { n.edge_timezone ?? "" } else { "" }
     let timezone_mismatch = !browser_tz.is_empty() && !edge_tz.is_empty() && to_ascii_lower(browser_tz) != to_ascii_lower(edge_tz)
     if timezone_mismatch { flags.push("timezone_geo_mismatch") }
 
@@ -356,19 +414,6 @@ pub fn identify_v2(input: str) -> Option<str> {
     } else {
         "consistent"
     }
-
-    let mtls_verified = if req.network.clone() is .Some(n) { n.mtls_verified ?? false } else { false }
-    let datacenter = if req.network.clone() is .Some(n) { n.is_datacenter ?? false } else { false }
-    let is_tor = if req.network.clone() is .Some(n) { (n.is_tor ?? false) || (n.country == .Some("T1")) } else { false }
-    let proxy_or_vpn = if req.network.clone() is .Some(n) { (n.is_vpn ?? false) || (n.is_proxy ?? false) || is_tor } else { false }
-    let incognito = if req.device.clone() is .Some(d) { d.incognito_likely ?? false } else { false }
-
-    let tls_fingerprint: Option<str> = if req.network.clone() is .Some(n) {
-        if n.ja4_hash.is_some() { n.ja4_hash }
-        else if n.ja3_hash.is_some() { n.ja3_hash }
-        else if n.tls_extensions_sha1.is_some() { n.tls_extensions_sha1 }
-        else { n.tls_ciphers_sha1 }
-    } else { .None }
 
     let actor = match match_public_actor(ua_l, sig_l, sig_agent) {
         .Some(m) => {
@@ -395,7 +440,20 @@ pub fn identify_v2(input: str) -> Option<str> {
             }
         }
         .None => {
-            if hard_automation || headless {
+            if foil_aap {
+                ActorVerdict {
+                    kind: "ai_agent",
+                    is_bot: true,
+                    is_ai_agent: true,
+                    is_crawler: false,
+                    identity_assurance: if sig_verified { "verified" } else { "claimed" },
+                    name: .Some("Foil AAP Agent"),
+                    provider: .Some("Foil AAP"),
+                    category: .Some("delegated_agent"),
+                    harness: detected_harness,
+                    signature_protocol: .Some("foil_aap"),
+                }
+            } else if hard_automation || headless {
                 let name = match detected_harness.clone() {
                     .Some("playwright") => "Playwright",
                     .Some("puppeteer") => "Puppeteer",
@@ -458,17 +516,13 @@ pub fn identify_v2(input: str) -> Option<str> {
     }
 
     let final_class = if environment == "cloud_browser" { "cloud_browser" } else if environment == "cli_runtime" { "server" } else { device_class }
+    let has_network = req.network.is_some()
     let device = derive_device_identity(req, os, browser, final_class)
 
     let degraded: Vec<str> = []
     if !has_browser_probes { degraded.push("browser_collector_absent") }
-    if req.network.is_none() { degraded.push("edge_network_absent") }
+    if !has_network { degraded.push("edge_network_absent") }
     let status = if degraded.is_empty() { "complete" } else { "partial" }
-
-    let http_protocol: Option<str> = if req.network.clone() is .Some(n) { n.http_protocol } else { .None }
-    let tls_version: Option<str> = if req.network.clone() is .Some(n) { n.tls_version } else { .None }
-    let as_org: Option<str> = if req.network.clone() is .Some(n) { n.as_org } else { .None }
-    let country: Option<str> = if req.network.clone() is .Some(n) { n.country } else { .None }
 
     .Some(std.json.encode(IdentifyReport {
         status,
