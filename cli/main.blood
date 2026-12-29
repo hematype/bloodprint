@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 namespace bpcli
 
-priv const MAX_V1_BYTES: u64 = 4096
 priv const MAX_V2_BYTES: u64 = 65536
 
 priv const HELP: str = """
 Usage: bloodprint identify < signals.json
        bloodprint observe
        bloodprint bench
-       bloodprint assess < v1-evidence.json
        bloodprint --help
 
 identify Read up to 64 KiB of JSON v2 browser/edge signals from standard input and
@@ -18,8 +16,6 @@ identify Read up to 64 KiB of JSON v2 browser/edge signals from standard input a
 observe  Print coarse facts about this local process as one line of JSON.
 
 bench    Run 1,000 in-process v2 identifications to verify deterministic speed.
-
-assess   Legacy v1 action assessor (max 4096 bytes on stdin).
 
 Exit codes are 0 for success, 1 for I/O failure and 2 for invalid input or usage.
 """
@@ -36,7 +32,6 @@ priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     match args[0] {
         "identify" => identify_stdin()
         "observe" => print("${observation(std.os.host_arch_raw())}\n")
-        "assess" => assess_stdin()
         "bench" => run_bench()
         "--help" => print("$HELP\n")
         _ => refuse("unknown command. See --help")
@@ -55,21 +50,6 @@ priv fn identify_stdin() -> u8 needs { std.sys.Stdio } {
         std.Malformed { .. } => return refuse("input is not UTF-8")
     }
     let .Some(line) = bloodprint.identify_v2(text) else { return refuse("input is not valid v2 signal payload") }
-    print("$line\n")
-}
-
-priv fn assess_stdin() -> u8 needs { std.sys.Stdio } {
-    let input = try { read_input(MAX_V1_BYTES)? } catch {
-        std.sys.IoError { .. } => {
-            std.sys.Stdio.eprintln("bloodprint: cannot read standard input")
-            return 1
-        }
-    }
-    if input.len() > MAX_V1_BYTES { return refuse("input is larger than 4096 bytes") }
-    let text = try { input.to_str()? } catch {
-        std.Malformed { .. } => return refuse("input is not UTF-8")
-    }
-    let .Some(line) = bloodprint.assess(text) else { return refuse("input is not valid evidence") }
     print("$line\n")
 }
 

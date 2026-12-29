@@ -29,6 +29,32 @@ bloodprint_identify_v2(input_ptr: i32, input_len: i32, output_ptr: i32, output_c
 4. Read `n` bytes (`1..=65536`) from `output_ptr` as UTF-8 JSON. Zero means invalid input or insufficient output space.
 5. Free both buffers with `blood_free(ptr, 65536)`.
 
-## 3. Thin Browser Collector
+## 3. TypeScript SDK & Non-Blocking Browser Collector
 
-Load [`browser/bloodprint.js`](../browser/bloodprint.js) in the browser to collect raw hardware, WebGL2 capability, canvas geometry/repeatability, audio, batched font metrics, CSS/Intl, Dedicated-Worker, and passive interaction telemetry with zero classification or scoring logic in JavaScript. Feed the collected payload into your local `bloodprint.wasm` module or to the hosted [Bloodprint Cloud API](https://bloodprint.dev/docs/hosted/) (`POST /v1/collect` + `POST /v1/evaluate`).
+Install `@hematype/bloodprint` or load the pre-warmed CDN bundle (`https://bloodprint.dev/bp.js`, or immutable `https://bloodprint.dev/bp/v2.js`):
+
+```html
+<link rel="preconnect" href="https://bloodprint.dev" crossorigin>
+<script async src="https://bloodprint.dev/bp.js"></script>
+```
+
+```ts
+import { bp } from "@hematype/bloodprint";
+
+// Pre-warm static probes on idle, then collect + seal in one call at login or checkout:
+const { observation_token } = await bp.seal({ action: "login" });
+
+// Or collect raw signals locally to feed into your own bloodprint.wasm module:
+const { payload } = await bp.collect({ action: "identify" });
+```
+
+Static hardware and graphics probes run once per page load with frame-yielding between heavy steps so `bp.collect()` and `bp.seal()` do not stall page rendering or form input. Zero device-ID hashing, classification, or scoring runs in JavaScript.
+
+On your server (Node 20+, Cloudflare Workers, Deno, Bun), use `@hematype/bloodprint/server`:
+
+```ts
+import { Bloodprint, verifyWebhookSignature } from "@hematype/bloodprint/server";
+
+const client = new Bloodprint({ apiKey: process.env.BLOODPRINT_API_KEY! });
+const report = await client.evaluate({ observation_token, action: "login" });
+```
