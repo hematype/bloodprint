@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "Bloodprint",
-  "description": "Open-core cookieless device identification, browser integrity, and AI agent classification. Offline Blood library, CLI, 310 KiB zero-import Wasm module, and @hematype/bloodprint TypeScript SDK.",
+  "description": "Open-core cookieless device identification, cross-realm browser integrity, and 2026 bot/AI agent classification. Offline Blood library, CLI, ~360 KiB zero-import Wasm module, and @hematype/bloodprint TypeScript SDK.",
   "branch": "main",
   "folders": ["docs", "sdk"],
   "rules": [

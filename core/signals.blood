@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 namespace bloodprint
 
-// Open-Core L1-L3 Signal & Identification Schema (Bloodprint v2).
+// Open-Core L1-L3 Signal & Identification Schema (Bloodprint v2.4).
 // Standardizes local cookieless device ID, public bot/crawler/AI agent classification,
 // and non-punitive environment integrity observations.
 // Contains zero risk scoring weights, scam heuristics, policy rules, or L5 decisioning.
@@ -35,6 +35,12 @@ pub struct DeviceSignals {
     pub incognito_likely: Option<bool> = .None
     pub cookies_enabled: Option<bool> = .None
     pub client_net_rtt_ms: Option<u64> = .None
+    pub audio_sample_rate: Option<u64> = .None
+    pub audio_channels: Option<u64> = .None
+    pub pdf_viewer_enabled: Option<bool> = .None
+    pub any_hover: Option<bool> = .None
+    pub client_clock_unix: Option<u64> = .None
+    pub timezone_dst_mismatch: Option<bool> = .None
 }
 
 @derive(std.Json)
@@ -54,6 +60,8 @@ pub struct BrowserSignals {
     pub math_hash: Option<str> = .None
     pub voices_count: Option<u64> = .None
     pub voices_hash: Option<str> = .None
+    /// Inferred JS engine family ("v8" | "spidermonkey" | "jsc") from eval/stack shape.
+    pub js_engine: Option<str> = .None
 }
 
 @derive(std.Json)
@@ -61,6 +69,9 @@ pub struct GraphicsSignals {
     pub webgl_vendor: Option<str> = .None
     pub webgl_renderer: Option<str> = .None
     pub webgl_caps_hash: Option<str> = .None
+    pub webgl_extensions_hash: Option<str> = .None
+    pub webgl_precision_hash: Option<str> = .None
+    pub worker_webgl_mismatch: Option<bool> = .None
     pub webgpu_vendor: Option<str> = .None
     pub webgpu_arch: Option<str> = .None
     pub webgpu_limits_hash: Option<str> = .None
@@ -89,6 +100,10 @@ pub struct AutomationSignals {
     pub native_fn_tampered: Option<bool> = .None
     pub prototype_lies_count: Option<u64> = .None
     pub eval_length_anomaly: Option<bool> = .None
+    pub own_prop_lies_count: Option<u64> = .None
+    pub webdriver_descriptor_tampered: Option<bool> = .None
+    pub headless_window_geometry: Option<bool> = .None
+    pub bidi_or_stealth_detected: Option<bool> = .None
 }
 
 /// Raw, privacy-safe interaction telemetry envelope (zero scoring in open-core).
@@ -102,6 +117,12 @@ pub struct BehaviorTelemetry {
     pub center_click_ratio_x100: Option<u64> = .None
     pub fast_fitts_ratio_x100: Option<u64> = .None
     pub apparent_jump_count: Option<u64> = .None
+    pub untrusted_events: Option<u64> = .None
+    pub zero_movement_move_ratio_x100: Option<u64> = .None
+    pub median_click_hold_ms: Option<u64> = .None
+    pub sub10ms_click_hold_ratio_x100: Option<u64> = .None
+    pub dead_still_think_pauses: Option<u64> = .None
+    pub scroll_synthetic_ratio_x100: Option<u64> = .None
     pub key_events: Option<u64> = .None
     pub median_key_hold_ms: Option<u64> = .None
     pub sub10ms_hold_ratio_x100: Option<u64> = .None
@@ -113,6 +134,8 @@ pub struct BehaviorTelemetry {
     pub session_handoff_detected: Option<bool> = .None
     pub visibility_switches: Option<u64> = .None
     pub paste_detected: Option<bool> = .None
+    pub paste_field_count: Option<u64> = .None
+    pub hesitation_before_submit_ms: Option<u64> = .None
     pub dwell_ms: Option<u64> = .None
 }
 
@@ -130,6 +153,8 @@ pub struct NetworkSignals {
     pub ja3_hash: Option<str> = .None
     pub ja4_hash: Option<str> = .None
     pub client_rtt_ms: Option<u64> = .None
+    pub request_priority: Option<str> = .None
+    pub accept_encoding: Option<str> = .None
     pub edge_timezone: Option<str> = .None
     pub asn: Option<u64> = .None
     pub as_org: Option<str> = .None
@@ -142,6 +167,7 @@ pub struct NetworkSignals {
     pub accept_language_present: Option<bool> = .None
     pub accept_prefers_markdown: Option<bool> = .None
     pub foil_aap_present: Option<bool> = .None
+    pub verified_bot_category: Option<str> = .None
     pub signature_agent: Option<str> = .None
     /// True ONLY when the host cryptographically verified the HTTP Message Signature.
     pub signature_verified: Option<bool> = .None

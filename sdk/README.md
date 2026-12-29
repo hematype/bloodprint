@@ -1,10 +1,10 @@
 # `@hematype/bloodprint`
 
-Non-blocking browser signal collector, one-line sealed observation helper, and typed server client for [Bloodprint](https://bloodprint.dev).
+Non-blocking browser signal collector, one-line sealed observation helper, signed Cloudflare Workers first-party proxy connector, and typed server client for [Bloodprint](https://bloodprint.dev).
 
 - **Zero runtime dependencies**
-- **Built with `tsdown` + `rolldown`**
-- **Idle pre-warming & frame-yielding** so static hardware/graphics probes run once per page load without stalling input or rendering
+- **Built with `tsdown` + `rolldown`** (~4.4 KB Brotli slim OSS bundle; hosted `https://bloodprint.dev/bp.js` is ~7.7 KB Brotli with Cloud anti-stealth probes)
+- **Idle pre-warming & frame-yielding** so static hardware/graphics/cross-realm probes run once per page load without stalling input or rendering
 - **Three runtime exports**: browser (`@hematype/bloodprint`), server (`@hematype/bloodprint/server` for Node 20+, Cloudflare Workers, Deno, Bun), and Cloudflare first-party signed proxy connector (`@hematype/bloodprint/cloudflare`)
 
 ## Install
@@ -29,8 +29,8 @@ For rolling v2 caching or exact-version immutable caching with Subresource Integ
 <!-- Exact immutable version (1-year cache + SRI) -->
 <script
   async
-  src="https://bloodprint.dev/bp/v2.3.0.js"
-  integrity="sha384-Sxvjxkfgce/96urQGD/Z4UtkX7FaE1CuK1kywFojyUOeyWkCjzMn/n4ChlqMKIgV"
+  src="https://bloodprint.dev/bp/v2.4.0.js"
+  integrity="sha384-5SW2t4zreyp1NQHGbDLi1Tj930enNhPlJXSHonLpr9hv+TCRMePtdDXj6edm4oI7"
   crossorigin="anonymous"
 ></script>
 ```
@@ -43,7 +43,7 @@ import { bp } from "@hematype/bloodprint";
 // Optional: pre-warm static probes during idle time before form submission
 bp.warm();
 
-// At login, signup, or checkout: collect + seal at the edge in one call
+// At login, signup, payee add, or checkout: collect + seal at the edge in one call
 const { observation_token } = await bp.seal({ action: "login" });
 
 // Send only the opaque observation_token to your own backend
@@ -60,7 +60,7 @@ Using the CDN script tag directly:
 const { observation_token } = await window.bp.seal({ action: "login" });
 ```
 
-## Server: typed evaluation & webhook verification
+## Server: typed evaluation, policies, evidence packs & webhook verification
 
 ```ts
 import { Bloodprint, verifyWebhookSignature } from "@hematype/bloodprint/server";
@@ -69,15 +69,21 @@ const bloodprint = new Bloodprint({
   apiKey: process.env.BLOODPRINT_API_KEY!,
 });
 
+// Inline synchronous decision (Pro+) or headless signals-only enrichment (Free+)
 const result = await bloodprint.evaluate({
   observation_token,
   action: "payment",
   transaction: { amount_minor: 75000, currency: "USD" },
 });
 
-console.log(result.device.device_id, result.actor.kind, result.decision.action);
+console.log(
+  result.device.device_id,
+  result.actor.kind,
+  result.decision.action,
+  result.decision.decision_confidence,
+);
 
-// Verify incoming Webhook-Signature headers
+// Verify incoming Webhook-Signature headers (asynchronous case/ops workflows)
 const valid = await verifyWebhookSignature(
   rawBody,
   req.headers.get("webhook-signature"),
@@ -87,7 +93,7 @@ const valid = await verifyWebhookSignature(
 
 ## First-party Cloudflare proxy (`@hematype/bloodprint/cloudflare`)
 
-Mount Bloodprint on your own origin (for example `https://app.example.com/_bp/bp.js` and `https://app.example.com/_bp/collect`) to preserve same-origin collection against third-party tracker blockers while forwarding signed edge telemetry (`X-Bloodprint-Edge`) to Hematype Cloud:
+Mount Bloodprint on your own origin (for example `https://app.example.com/_bp/bp.js` and `https://app.example.com/_bp/collect`) to preserve same-origin collection against third-party tracker blockers while forwarding HMAC-signed edge telemetry (`X-Bloodprint-Edge`) to Bloodprint Cloud:
 
 ```ts
 import { createBloodprintProxy } from "@hematype/bloodprint/cloudflare";
@@ -97,7 +103,7 @@ export default {
     const proxy = createBloodprintProxy({
       proxyKeyId: env.BLOODPRINT_PROXY_KEY_ID,
       proxySecret: env.BLOODPRINT_PROXY_SECRET,
-      mountPath: "/_bp",
+      prefix: "/_bp",
     });
     const proxied = await proxy(request);
     if (proxied) return proxied;

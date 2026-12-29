@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Non-blocking browser signal probes with frame-yielding and per-page static caching.
-// Zero device-ID hashing, zero bot classification, and zero decision logic in JS.
-import type { AutomationSignals, BrowserSignals, DeviceSignals, GraphicsSignals } from "./types.ts";
+// Open-core non-blocking browser signal probes for cookieless device ID and standard automation signals.
+// Proprietary anti-stealth and evasion probes live exclusively in the hosted Bloodprint Cloud bp.js bundle.
+import type {
+  AutomationSignals,
+  BrowserSignals,
+  DeviceSignals,
+  GraphicsSignals,
+} from "./types.ts";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -32,8 +37,6 @@ interface GlobalWithExtras {
   speechSynthesis?: SpeechSynthesis;
   OfflineAudioContext?: typeof OfflineAudioContext;
   webkitOfflineAudioContext?: typeof OfflineAudioContext;
-  Permissions?: { prototype?: { query?: unknown } };
-  Navigator?: { prototype?: object };
   scheduler?: { yield?: () => Promise<void> };
   requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
   chrome?: { runtime?: unknown };
@@ -60,10 +63,6 @@ function fnv1a32(str: string): string {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
-/**
- * Yield control back to the browser main thread between heavy synchronous probes
- * so frame rendering and user input stay under 16 ms.
- */
 function yieldFrame(): Promise<void> {
   if (typeof g.scheduler?.yield === "function") {
     return g.scheduler.yield();
@@ -71,7 +70,14 @@ function yieldFrame(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function probeWebGL(): Pick<GraphicsSignals, "webgl_vendor" | "webgl_renderer" | "webgl_caps_hash"> {
+function probeWebGL(): Pick<
+  GraphicsSignals,
+  | "webgl_vendor"
+  | "webgl_renderer"
+  | "webgl_caps_hash"
+  | "webgl_extensions_hash"
+  | "webgl_precision_hash"
+> {
   try {
     if (typeof g.document?.createElement !== "function") return {};
     const canvas = g.document.createElement("canvas");
@@ -94,10 +100,39 @@ function probeWebGL(): Pick<GraphicsSignals, "webgl_vendor" | "webgl_renderer" |
       gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
       gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS),
     ];
+    let extHash: string | undefined;
+    try {
+      const exts = gl.getSupportedExtensions();
+      if (Array.isArray(exts) && exts.length > 0) {
+        extHash = fnv1a32(exts.slice().sort().join(","));
+      }
+    } catch {
+      // Ignore restricted extension queries.
+    }
+    let precHash: string | undefined;
+    try {
+      if (typeof gl.getShaderPrecisionFormat === "function") {
+        const p1 = gl.getShaderPrecisionFormat(gl.VERTEX_SHADER, gl.HIGH_FLOAT);
+        const p2 = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+        const p3 = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_INT);
+        precHash = fnv1a32(
+          [
+            p1?.rangeMin, p1?.rangeMax, p1?.precision,
+            p2?.rangeMin, p2?.rangeMax, p2?.precision,
+            p3?.rangeMin, p3?.rangeMax, p3?.precision,
+          ].join("|"),
+        );
+      }
+    } catch {
+      // Ignore precision query errors.
+    }
     return {
       webgl_vendor: typeof vendor === "string" ? vendor.slice(0, 128) : undefined,
-      webgl_renderer: typeof renderer === "string" ? renderer.slice(0, 128) : undefined,
+      webgl_renderer:
+        typeof renderer === "string" ? renderer.slice(0, 128) : undefined,
       webgl_caps_hash: fnv1a32(caps.join("|")),
+      webgl_extensions_hash: extHash,
+      webgl_precision_hash: precHash,
     };
   } catch {
     return {};
@@ -300,7 +335,10 @@ function probeMathHash(): string | undefined {
   }
 }
 
-function probeMedia(): Pick<DeviceSignals, "pointer_type" | "color_gamut" | "dynamic_range"> {
+function probeMedia(): Pick<
+  DeviceSignals,
+  "pointer_type" | "color_gamut" | "dynamic_range" | "any_hover"
+> {
   try {
     const mm = g.matchMedia;
     if (typeof mm !== "function") return {};
@@ -317,21 +355,39 @@ function probeMedia(): Pick<DeviceSignals, "pointer_type" | "color_gamut" | "dyn
           ? "srgb"
           : undefined;
     const dyn = mm("(dynamic-range: high)").matches ? "high" : "standard";
-    return { pointer_type: pointer, color_gamut: gamut, dynamic_range: dyn };
+    const anyHover = mm("(any-hover: hover)").matches;
+    return {
+      pointer_type: pointer,
+      color_gamut: gamut,
+      dynamic_range: dyn,
+      any_hover: anyHover,
+    };
   } catch {
     return {};
   }
 }
 
-function probeAudioHash(): Promise<string | undefined> {
+interface AudioProbeResult {
+  audioHash: string | undefined;
+  sampleRate: number | undefined;
+  channels: number | undefined;
+}
+
+function probeAudio(): Promise<AudioProbeResult> {
   return new Promise((resolve) => {
     try {
       const Ctx = g.OfflineAudioContext || g.webkitOfflineAudioContext;
       if (!Ctx) {
-        resolve(undefined);
+        resolve({ audioHash: undefined, sampleRate: undefined, channels: undefined });
         return;
       }
       const ctx = new Ctx(1, 4410, 44100);
+      const sampleRate =
+        typeof ctx.sampleRate === "number" ? Math.round(ctx.sampleRate) : undefined;
+      const channels =
+        typeof ctx.destination?.maxChannelCount === "number"
+          ? ctx.destination.maxChannelCount
+          : undefined;
       const osc = ctx.createOscillator();
       osc.type = "triangle";
       osc.frequency.value = 10000;
@@ -348,7 +404,7 @@ function probeAudioHash(): Promise<string | undefined> {
       const timer = setTimeout(() => {
         if (!done) {
           done = true;
-          resolve(undefined);
+          resolve({ audioHash: undefined, sampleRate, channels });
         }
       }, 70);
       ctx.oncomplete = (ev) => {
@@ -359,14 +415,18 @@ function probeAudioHash(): Promise<string | undefined> {
           const ch = ev.renderedBuffer.getChannelData(0);
           let sum = 0;
           for (let i = 450; i < 550 && i < ch.length; i++) sum += Math.abs(ch[i]);
-          resolve(fnv1a32(sum.toFixed(10)));
+          resolve({
+            audioHash: fnv1a32(sum.toFixed(10)),
+            sampleRate,
+            channels,
+          });
         } catch {
-          resolve(undefined);
+          resolve({ audioHash: undefined, sampleRate, channels });
         }
       };
       ctx.startRendering();
     } catch {
-      resolve(undefined);
+      resolve({ audioHash: undefined, sampleRate: undefined, channels: undefined });
     }
   });
 }
@@ -392,66 +452,6 @@ function probeIncognito(): Promise<boolean> {
       // Fall through to false.
     }
     resolve(false);
-  });
-}
-
-function probeWorkerConsistency(): Promise<boolean | undefined> {
-  return new Promise((resolve) => {
-    try {
-      if (
-        typeof Worker !== "function" ||
-        typeof Blob !== "function" ||
-        typeof URL === "undefined" ||
-        typeof URL.createObjectURL !== "function"
-      ) {
-        resolve(undefined);
-        return;
-      }
-      const code =
-        "self.postMessage({p:navigator.platform,c:navigator.hardwareConcurrency,l:navigator.language,u:navigator.userAgent});";
-      const url = URL.createObjectURL(new Blob([code], { type: "application/javascript" }));
-      const w = new Worker(url);
-      let done = false;
-      const cleanup = () => {
-        try {
-          w.terminate();
-          URL.revokeObjectURL(url);
-        } catch {
-          // Ignore cleanup errors.
-        }
-      };
-      const timer = setTimeout(() => {
-        if (!done) {
-          done = true;
-          cleanup();
-          resolve(undefined);
-        }
-      }, 50);
-      w.onmessage = (ev) => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        cleanup();
-        const d = (ev.data || {}) as { p?: string; c?: number; u?: string };
-        const nav = g.navigator;
-        const mismatch = Boolean(
-          nav &&
-            ((d.p && nav.platform && d.p !== nav.platform) ||
-              (d.c && nav.hardwareConcurrency && d.c !== nav.hardwareConcurrency) ||
-              (d.u && nav.userAgent && d.u !== nav.userAgent)),
-        );
-        resolve(mismatch);
-      };
-      w.onerror = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        cleanup();
-        resolve(undefined);
-      };
-    } catch {
-      resolve(undefined);
-    }
   });
 }
 
@@ -491,65 +491,6 @@ function probeHighEntropyArch(): Promise<string | undefined> {
   });
 }
 
-function probeIframeRealmMismatch(): boolean | undefined {
-  try {
-    const doc = g.document;
-    if (!doc?.body) return undefined;
-    const f = doc.createElement("iframe");
-    f.style.cssText = "display:none;width:0;height:0;border:0;";
-    f.setAttribute("aria-hidden", "true");
-    doc.body.appendChild(f);
-    const fnav = f.contentWindow?.navigator;
-    const nav = g.navigator;
-    const mismatch = Boolean(
-      fnav &&
-        nav &&
-        ((fnav.platform && nav.platform && fnav.platform !== nav.platform) ||
-          (fnav.hardwareConcurrency &&
-            nav.hardwareConcurrency &&
-            fnav.hardwareConcurrency !== nav.hardwareConcurrency) ||
-          (fnav.userAgent && nav.userAgent && fnav.userAgent !== nav.userAgent)),
-    );
-    doc.body.removeChild(f);
-    return mismatch;
-  } catch {
-    return undefined;
-  }
-}
-
-function probePrototypeLies(): number {
-  let lies = 0;
-  try {
-    const fnToStr = Function.prototype.toString;
-    const targets: unknown[] = [
-      Object.getOwnPropertyDescriptor,
-      typeof HTMLCanvasElement !== "undefined" && HTMLCanvasElement.prototype?.toDataURL,
-      g.Permissions?.prototype?.query,
-    ];
-    for (let i = 0; i < targets.length; i++) {
-      if (
-        typeof targets[i] === "function" &&
-        !/\[native code\]/.test(fnToStr.call(targets[i]))
-      ) {
-        lies++;
-      }
-    }
-    if (g.Navigator?.prototype) {
-      const wdDesc = Object.getOwnPropertyDescriptor(g.Navigator.prototype, "webdriver");
-      if (
-        wdDesc &&
-        typeof wdDesc.get === "function" &&
-        !/\[native code\]/.test(fnToStr.call(wdDesc.get))
-      ) {
-        lies++;
-      }
-    }
-  } catch {
-    // Ignore restricted environments.
-  }
-  return lies;
-}
-
 export interface StaticProbeSnapshot {
   gl: ReturnType<typeof probeWebGL>;
   wgpu: Awaited<ReturnType<typeof probeWebGPU>>;
@@ -558,10 +499,8 @@ export interface StaticProbeSnapshot {
   voices: ReturnType<typeof probeVoices>;
   mathHash: string | undefined;
   media: ReturnType<typeof probeMedia>;
-  audioHash: string | undefined;
+  audio: AudioProbeResult;
   incognitoLikely: boolean;
-  workerMismatch: boolean | undefined;
-  iframeMismatch: boolean | undefined;
   chArch: string | undefined;
   tz: string | undefined;
   calendar: string | undefined;
@@ -572,30 +511,6 @@ let cachedStaticPromise: Promise<StaticProbeSnapshot> | null = null;
 let warmScheduled = false;
 
 async function runStaticProbes(): Promise<StaticProbeSnapshot> {
-  // Start all async browser probes immediately in parallel so they overlap with
-  // the yielded synchronous GPU/canvas/font steps.
-  const asyncBatch = Promise.all([
-    probeAudioHash(),
-    probeIncognito(),
-    probeWorkerConsistency(),
-    probeWebGPU(),
-    probeHighEntropyArch(),
-  ]);
-
-  const gl = probeWebGL();
-  await yieldFrame();
-
-  const canvas = probeCanvas();
-  await yieldFrame();
-
-  const fonts = probeFonts();
-  await yieldFrame();
-
-  const voices = probeVoices();
-  const mathHash = probeMathHash();
-  const media = probeMedia();
-  const iframeMismatch = probeIframeRealmMismatch();
-
   let tz: string | undefined;
   let calendar: string | undefined;
   let numberingSystem: string | undefined;
@@ -608,7 +523,24 @@ async function runStaticProbes(): Promise<StaticProbeSnapshot> {
     // Ignore missing Intl.
   }
 
-  const [audioHash, incognitoLikely, workerMismatch, wgpu, chArch] = await asyncBatch;
+  const gl = probeWebGL();
+  const asyncBatch = Promise.all([
+    probeAudio(),
+    probeIncognito(),
+    probeWebGPU(),
+    probeHighEntropyArch(),
+  ]);
+
+  await yieldFrame();
+  const canvas = probeCanvas();
+  await yieldFrame();
+  const fonts = probeFonts();
+  await yieldFrame();
+
+  const voices = probeVoices();
+  const mathHash = probeMathHash();
+  const media = probeMedia();
+  const [audio, incognitoLikely, wgpu, chArch] = await asyncBatch;
 
   return {
     gl,
@@ -618,10 +550,8 @@ async function runStaticProbes(): Promise<StaticProbeSnapshot> {
     voices,
     mathHash,
     media,
-    audioHash,
+    audio,
     incognitoLikely,
-    workerMismatch,
-    iframeMismatch,
     chArch,
     tz,
     calendar,
@@ -629,25 +559,13 @@ async function runStaticProbes(): Promise<StaticProbeSnapshot> {
   };
 }
 
-/**
- * Resolve static hardware/graphics/realm probes once per page load.
- * Subsequent calls return the cached snapshot in sub-millisecond time.
- */
 export async function getStaticProbes(fresh = false): Promise<StaticProbeSnapshot> {
   if (fresh || !cachedStaticPromise) {
     cachedStaticPromise = runStaticProbes();
   }
-  const snap = await cachedStaticPromise;
-  // If pre-warmed from <head> before document.body existed, fill iframe consistency once body mounts.
-  if (snap.iframeMismatch === undefined && g.document?.body) {
-    snap.iframeMismatch = probeIframeRealmMismatch();
-  }
-  return snap;
+  return cachedStaticPromise;
 }
 
-/**
- * Schedule idle pre-warming so static probes complete before the user submits a form.
- */
 export function scheduleIdleWarm(): void {
   if (warmScheduled || cachedStaticPromise) return;
   warmScheduled = true;
@@ -666,10 +584,7 @@ export function resetProbeCache(): void {
   warmScheduled = false;
 }
 
-export function probeAutomation(
-  workerMismatch: boolean | undefined,
-  iframeMismatch: boolean | undefined,
-): AutomationSignals {
+export function probeAutomation(): AutomationSignals {
   const nav = (g.navigator || {}) as Partial<NavigatorWithExtras>;
   const doc = (g.document || {}) as unknown as AnyRecord;
 
@@ -685,41 +600,24 @@ export function probeAutomation(
   const hasPuppeteer = Boolean(g.__puppeteer_evaluation_script__);
   const hasPhantom = Boolean(g._phantom || g.callPhantom);
 
-  let hasCdp = false;
-  try {
-    for (const key in doc) {
-      if (key.startsWith("cdc_") || key.startsWith("$cdc_")) {
-        hasCdp = true;
-        break;
-      }
-    }
-  } catch {
-    // Ignore restricted document enumeration.
-  }
-
   const ua = nav.userAgent || "";
   const isChromeUa = /Chrome\//.test(ua) && !/Edg\/|OPR\//.test(ua);
-  const chromeRuntimeMissing = isChromeUa && (!g.chrome || typeof g.chrome.runtime === "undefined");
+  const chromeRuntimeMissing =
+    isChromeUa && (!g.chrome || typeof g.chrome.runtime === "undefined");
   const zeroOuter =
     typeof g.outerWidth === "number" &&
     typeof g.outerHeight === "number" &&
     g.outerWidth === 0 &&
     g.outerHeight === 0;
-  const protoLies = probePrototypeLies();
 
   return {
     webdriver: Boolean(nav.webdriver),
-    cdp_detected: hasCdp,
     playwright_detected: hasPlaywright,
     puppeteer_detected: hasPuppeteer,
     selenium_detected: hasSelenium,
     phantom_detected: hasPhantom,
-    worker_navigator_mismatch: workerMismatch,
-    iframe_navigator_mismatch: iframeMismatch,
     chrome_runtime_missing: chromeRuntimeMissing,
     plugins_count: nav.plugins ? nav.plugins.length : 0,
     zero_outer_dimensions: zeroOuter,
-    native_fn_tampered: protoLies > 0,
-    prototype_lies_count: protoLies,
   };
 }

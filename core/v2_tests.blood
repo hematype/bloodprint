@@ -66,3 +66,22 @@ test "separates privacy canvas randomization from deterministic tampering mismat
     assert spoofed.integrity.flags.contains("worker_navigator_mismatch")
     assert spoofed.integrity.flags.contains("timezone_geo_mismatch")
 }
+
+test "detects 2026 public AI agents and Foil AAP cleanly without proprietary stealth heuristics" {
+    let grok: IdentifyReport = std.json.decode(identify_v2(r#"{"version":2,"browser":{"user_agent":"Mozilla/5.0 (compatible; GrokBot/1.0)"}}"#) ?? "")?
+    assert grok.actor.kind == "ai_agent"
+    assert grok.actor.name == .Some("Grok Bot")
+    assert grok.actor.provider == .Some("xAI")
+
+    let mariner: IdentifyReport = std.json.decode(identify_v2(r#"{"version":2,"browser":{"user_agent":"Mozilla/5.0 Project-Mariner/1.0"}}"#) ?? "")?
+    assert mariner.actor.kind == "ai_agent"
+    assert mariner.actor.name == .Some("Project Mariner")
+
+    let skydive: IdentifyReport = std.json.decode(identify_v2(r#"{"version":2,"browser":{"user_agent":"Skydive/1.0"}}"#) ?? "")?
+    assert skydive.actor.kind == "ai_agent"
+    assert skydive.actor.name == .Some("Skydive Agent")
+
+    let foil: IdentifyReport = std.json.decode(identify_v2(r#"{"version":2,"network":{"foil_aap_present":true}}"#) ?? "")?
+    assert foil.actor.kind == "ai_agent"
+    assert foil.actor.signature_protocol == .Some("foil_aap")
+}

@@ -7,12 +7,12 @@
 
 Bloodprint is the open-core identification and signal engine behind [bloodprint.dev](https://bloodprint.dev/):
 
-1. **Local Cookieless Device ID (L2)** — Pure-Blood SHA-256 `device_id` (`bp_dev_*`), exact `observation_id`, optional mTLS `credential_id`, and 5 drift-tolerant family buckets (`hardware`, `graphics`, `render`, `locale`, `browser`). Excludes cookies, IP addresses, browser zoom DPR, and DST-sensitive timezone offsets.
-2. **Public Bot, Crawler & 2026 AI Agent Detection (L3)** — Fast deterministic classification for browsers, OS, search/preview crawlers (`Googlebot`, `Bingbot`, `Applebot`), standard headless frameworks (`Playwright`, `Puppeteer`, `Selenium`, `HeadlessChrome`, `curl`), and the public 2026 AI Agent Registry (`ChatGPT Agent` / `Signature-Agent: https://chatgpt.com`, `Claude-Agent`, `Claude-User`, `Google-Agent`, `Perplexity-User`, `MistralAI-User`, `Meta ExternalFetcher`, `Amazonbot`, `Browserbase`, `Skydive`). Clearly distinguishes `verified` cryptographic signatures from `claimed`, `inferred`, and `spoofed` identities.
-3. **Non-Punitive Integrity Observations** — Separates `restricted` privacy randomization (e.g., Brave canvas noise) and `software_rendering` from deterministic mismatches (`ua_platform_mismatch`, `worker_navigator_mismatch`, `timezone_geo_mismatch`).
-4. **Open Signal Schema & TypeScript SDK (`@hematype/bloodprint`)** — [`sdk/`](sdk/) ships a non-blocking, zero-dependency browser collector (`bp.warm()`, `bp.collect()`, `bp.seal()`) with idle pre-warming, frame-yielding, and per-page static caching, a typed server client (`@hematype/bloodprint/server`), a signed Cloudflare Workers first-party proxy connector (`@hematype/bloodprint/cloudflare`), and a minified CDN bundle (`https://bloodprint.dev/bp.js`, ~6 kB Brotli) built with `tsdown` and `rolldown`. Zero classification or scoring logic runs in the browser.
+1. **Local Cookieless Device ID (L2)** — Zero-heap-allocation pure-Blood SHA-256 `device_id` (`bp_dev_*`), exact `observation_id`, optional mTLS `credential_id`, and 6 drift-tolerant family buckets (`hardware`, `graphics`, `render`, `locale`, `browser`, `network`). Excludes cookies, IP addresses, browser zoom DPR, and DST-sensitive timezone offsets.
+2. **Fast-Path Public Bot, Crawler & Major AI Agent Detection (L3)** — Deterministic classification for browsers, OS, search/social crawlers (`Googlebot`, `Bingbot`, `Applebot`, `TelegramBot`, `Slackbot`), standard headless frameworks (`Playwright`, `Puppeteer`, `Selenium`, `HeadlessChrome`, `curl`), cloud browser infrastructure (`Browserbase`, `AWS AgentCore`), and major self-identifying AI agents (`ChatGPT Agent` / `Signature-Agent: https://chatgpt.com`, `Skydive`, `Codex`, `Claude Agent`, `Claude Code`, `Claude Desktop`, `Google Agent`, `Project Mariner`, `Grok Bot`, `Perplexity-User`, `MistralAI-User`, `Meta ExternalFetcher`, `Amazonbot`, `Foil AAP`). Clearly separates `verified` cryptographic signatures from `claimed`, `inferred`, and `spoofed` identities.
+3. **Non-Punitive Baseline Integrity Observations** — Separates `restricted` privacy randomization (e.g. Brave canvas noise) and `software_rendering` from deterministic mismatches (`ua_platform_mismatch`, `worker_navigator_mismatch`, `iframe_navigator_mismatch`, `timezone_geo_mismatch`).
+4. **Open Signal Schema & TypeScript SDK (`@hematype/bloodprint@2.4.0`)** — [`sdk/`](sdk/) ships a slim (~4.4 KB Brotli), non-blocking, zero-dependency browser collector (`bp.warm()`, `bp.collect()`, `bp.seal()`) with idle pre-warming, frame-yielding, WebGL extension/precision probes, and basic passive interaction summaries (zero PII/key values); a typed server client (`@hematype/bloodprint/server`); and a signed Cloudflare Workers first-party proxy connector (`@hematype/bloodprint/cloudflare`). Hosted `https://bloodprint.dev/bp.js` (~7.7 KB Brotli) extends the open collector with Bloodprint Cloud's rotating anti-stealth and computer-use behavioral telemetry. Zero classification or scoring logic runs in the browser.
 
-> **Looking for server-side L4/L5 risk scoring, stealth/behavioral/scam detection, fuzzy cross-session device persistence, custom per-journey policies, AI agent mandates, 30-day shadow mode, and conditional signed webhooks?** Those proprietary server-side capabilities are hosted on [Hematype / Bloodprint Cloud](https://bloodprint.dev/pricing/) so scoring weights and anti-evasion heuristics stay protected server-side.
+> **Looking for server-side L4/L5 risk scoring, calibrated decision confidence, stealth/computer-use/APP-scam detection, fuzzy cross-session device persistence, custom per-journey rules, selective Day-31 shadow-to-enforce rule ramps, cryptographic AI agent mandates (Stripe SPT, Google AP2, Visa TAP, Mastercard Agent Pay), opt-in Commercial & 314(b) consortium pools, and conditional signed webhooks?** Those proprietary server-side capabilities are hosted on [Bloodprint Cloud](https://bloodprint.dev/pricing/) so scoring weights and anti-evasion heuristics stay protected server-side.
 
 ## Quick start (TypeScript SDK & CDN)
 
@@ -52,7 +52,7 @@ import { createBloodprintProxy } from "@hematype/bloodprint/cloudflare";
 const proxy = createBloodprintProxy({
   proxyKeyId: env.BLOODPRINT_PROXY_KEY_ID,
   proxySecret: env.BLOODPRINT_PROXY_SECRET,
-  mountPath: "/_bp",
+  prefix: "/_bp",
 });
 ```
 
@@ -82,7 +82,7 @@ blood build bpwasm --release --opt=s --target wasm32-unknown-unknown --emit cdyl
 ```
 
 Exports:
-- `bloodprint_identify_v2(input_ptr, input_len, output_ptr, output_capacity) -> u32` — Open-core cookieless device ID, component buckets, public bot/crawler/AI agent classification, and environment integrity (up to 64 KiB).
+- `bloodprint_identify_v2(input_ptr, input_len, output_ptr, output_capacity) -> u32` — Open-core cookieless device ID, 6 component buckets, public bot/crawler/AI agent classification, and environment integrity (up to 64 KiB).
 
 ## Verify
 

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 export interface CloudflareProxyOptions {
+  /** Mount path prefix (defaults to "/_bp"). */
   prefix?: string;
+  /** Alias for `prefix` for ergonomic compatibility. */
+  mountPath?: string;
   upstream?: string;
   proxyKeyId?: string;
   proxySecret?: string;
@@ -11,7 +14,7 @@ export interface CloudflareProxyOptions {
 
 const MAX_BODY_BYTES = 65536;
 const COLLECT_HEADERS = [
-  "User-Agent", "Accept", "Accept-Language",
+  "User-Agent", "Accept", "Accept-Language", "Accept-Encoding", "Priority",
   "Sec-CH-UA", "Sec-CH-UA-Platform", "Sec-CH-UA-Mobile",
   "Sec-Fetch-Site", "Sec-Fetch-Mode",
   "Signature", "Signature-Input", "Signature-Agent",
@@ -63,6 +66,8 @@ export function extractCfEdgeTelemetry(
 
   const rtt = transportInt(cf.clientQuicRtt, 60000) ?? transportInt(cf.clientTcpRtt, 60000);
   if (rtt !== undefined) edge.client_rtt_ms = rtt;
+  copyString("request_priority", cf.requestPriority, 96);
+  copyString("accept_encoding", cf.clientAcceptEncoding, 96);
   copyString("edge_timezone", cf.timezone, 64);
   if (typeof cf.asn === "number" && Number.isSafeInteger(cf.asn) && cf.asn > 0) {
     edge.asn = cf.asn;
@@ -83,8 +88,18 @@ export function extractCfEdgeTelemetry(
     if (typeof bot.verifiedBot === "boolean") edge.cf_verified_bot = bot.verifiedBot;
     if (typeof bot.signedAgent === "boolean") edge.cf_signed_agent = bot.signedAgent;
     if (typeof bot.corporateProxy === "boolean") edge.cf_corporate_proxy = bot.corporateProxy;
+    copyString("verified_bot_category", bot.verifiedBotCategory, 64);
     copyString("ja3_hash", bot.ja3Hash, 64);
     copyString("ja4_hash", bot.ja4, 64);
+    const ja4Sig = bot.ja4Signals as Record<string, unknown> | undefined;
+    if (ja4Sig) {
+      if (typeof ja4Sig.browser_ratio_1h === "number" && Number.isFinite(ja4Sig.browser_ratio_1h)) {
+        edge.ja4_browser_ratio_x100 = Math.max(0, Math.min(100, Math.round(ja4Sig.browser_ratio_1h * 100)));
+      }
+      if (typeof ja4Sig.heuristic_ratio_1h === "number" && Number.isFinite(ja4Sig.heuristic_ratio_1h)) {
+        edge.ja4_heuristic_ratio_x100 = Math.max(0, Math.min(100, Math.round(ja4Sig.heuristic_ratio_1h * 100)));
+      }
+    }
   }
   return edge;
 }
@@ -147,7 +162,8 @@ async function readCollectBody(request: Request): Promise<Uint8Array<ArrayBuffer
 export function createBloodprintProxy(
   options: CloudflareProxyOptions = {},
 ): (request: Request) => Promise<Response | null> {
-  const prefix = ("/" + (options.prefix ?? "_bp")).replace(/^\/+/, "/").replace(/\/+$/, "");
+  const rawPrefix = options.prefix ?? options.mountPath ?? "_bp";
+  const prefix = ("/" + rawPrefix).replace(/^\/+/, "/").replace(/\/+$/, "");
   const upstream = (options.upstream ?? "https://bloodprint.dev").replace(/\/+$/, "");
   const fetchFn = options.fetch ?? globalThis.fetch;
   const { proxyKeyId, proxySecret, nowSec } = options;
