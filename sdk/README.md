@@ -5,7 +5,7 @@ Non-blocking browser signal collector, one-line sealed observation helper, and t
 - **Zero runtime dependencies**
 - **Built with `tsdown` + `rolldown`**
 - **Idle pre-warming & frame-yielding** so static hardware/graphics probes run once per page load without stalling input or rendering
-- **Dual exports**: browser (`@hematype/bloodprint`) and runtime-agnostic server (`@hematype/bloodprint/server` for Node 20+, Cloudflare Workers, Deno, Bun)
+- **Three runtime exports**: browser (`@hematype/bloodprint`), server (`@hematype/bloodprint/server` for Node 20+, Cloudflare Workers, Deno, Bun), and Cloudflare first-party signed proxy connector (`@hematype/bloodprint/cloudflare`)
 
 ## Install
 
@@ -29,7 +29,7 @@ For rolling v2 caching or exact-version immutable caching with Subresource Integ
 <!-- Exact immutable version (1-year cache + SRI) -->
 <script
   async
-  src="https://bloodprint.dev/bp/v2.2.2.js"
+  src="https://bloodprint.dev/bp/v2.3.0.js"
   integrity="sha384-Sxvjxkfgce/96urQGD/Z4UtkX7FaE1CuK1kywFojyUOeyWkCjzMn/n4ChlqMKIgV"
   crossorigin="anonymous"
 ></script>
@@ -83,6 +83,39 @@ const valid = await verifyWebhookSignature(
   req.headers.get("webhook-signature"),
   process.env.BLOODPRINT_WEBHOOK_SECRET!,
 );
+```
+
+## First-party Cloudflare proxy (`@hematype/bloodprint/cloudflare`)
+
+Mount Bloodprint on your own origin (for example `https://app.example.com/_bp/bp.js` and `https://app.example.com/_bp/collect`) to preserve same-origin collection against third-party tracker blockers while forwarding signed edge telemetry (`X-Bloodprint-Edge`) to Hematype Cloud:
+
+```ts
+import { createBloodprintProxy } from "@hematype/bloodprint/cloudflare";
+
+export default {
+  async fetch(request: Request, env: Env) {
+    const proxy = createBloodprintProxy({
+      proxyKeyId: env.BLOODPRINT_PROXY_KEY_ID,
+      proxySecret: env.BLOODPRINT_PROXY_SECRET,
+      mountPath: "/_bp",
+    });
+    const proxied = await proxy(request);
+    if (proxied) return proxied;
+
+    return new Response("Your app");
+  },
+};
+```
+
+Then point the browser collector at your first-party mount:
+
+```ts
+import { bp } from "@hematype/bloodprint";
+
+const { observation_token } = await bp.seal({
+  action: "login",
+  endpoint: "/_bp/collect",
+});
 ```
 
 ## License
