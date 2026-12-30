@@ -24,8 +24,20 @@ jobs:
             echo "CONTEXT7_API_KEY is not configured; skipping API refresh (GitHub App push refresh handles main branch pushes)."
             exit 0
           fi
-          curl -fsS --retry 2 --max-time 30 \
+          status=$(curl -sS --max-time 30 -o /tmp/c7-resp.txt -w "%{http_code}" \
             -X POST https://context7.com/api/v1/refresh \
             -H "Content-Type: application/json" \
             -H "Authorization: Bearer ${CONTEXT7_API_KEY}" \
-            -d "{\"libraryName\":\"${LIBRARY_NAME}\"}"
+            -d "{\"libraryName\":\"${LIBRARY_NAME}\"}")
+          cat /tmp/c7-resp.txt || true
+          echo ""
+          if [ "$status" -ge 200 ] && [ "$status" -lt 300 ]; then
+            echo "Context7 refresh accepted (HTTP $status)."
+            exit 0
+          fi
+          if [ "$status" -eq 429 ]; then
+            echo "Context7 refresh rate-limited (HTTP 429); recent push/release refresh is already queued."
+            exit 0
+          fi
+          echo "Context7 refresh failed with HTTP $status" >&2
+          exit 1

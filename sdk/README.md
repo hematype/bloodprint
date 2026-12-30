@@ -29,8 +29,8 @@ For rolling v3 caching or exact-version immutable caching with Subresource Integ
 <!-- Exact immutable version (1-year cache + SRI) -->
 <script
   async
-  src="https://bloodprint.dev/bp/v3.0.0.js"
-  integrity="sha384-SqEH1LO2tyCMhdfLj5CJ2lkPivblnORjNCPI0JkBdatRI4cnq/ZKnIsmMxhoFLfd"
+  src="https://bloodprint.dev/bp/v3.1.1.js"
+  integrity="sha384-nIfxc7a4rzwHkhd6wSUvgyoTAYeJyb4G9MxzD4CVlFNyiaZswA6v6kYU9kMrFPk8"
   crossorigin="anonymous"
 ></script>
 ```
@@ -40,8 +40,10 @@ For rolling v3 caching or exact-version immutable caching with Subresource Integ
 ```ts
 import { bp } from "@hematype/bloodprint";
 
-// Optional: pre-warm static probes during idle time before form submission
+// Optional: pre-warm static probes during idle time, or preseal on form focus
+// so the subsequent bp.seal() resolves immediately from memory
 bp.warm();
+formEl.addEventListener("focusin", () => void bp.preseal({ event_type: "login" }), { once: true });
 
 // At login, signup, payee add, or checkout: collect + seal at the edge in one call
 const { sealed_token } = await bp.seal({ event_type: "login" });

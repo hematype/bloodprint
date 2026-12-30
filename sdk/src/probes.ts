@@ -436,16 +436,32 @@ function probeIncognito(): Promise<boolean> {
     try {
       const storage = g.navigator?.storage;
       if (storage && typeof storage.estimate === "function") {
+        let done = false;
+        const timer = setTimeout(() => {
+          if (!done) {
+            done = true;
+            resolve(false);
+          }
+        }, 40);
         storage
           .estimate()
           .then((est) => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
             resolve(
               typeof est.quota === "number" &&
                 est.quota > 0 &&
                 est.quota < 120 * 1024 * 1024,
             );
           })
-          .catch(() => resolve(false));
+          .catch(() => {
+            if (!done) {
+              done = true;
+              clearTimeout(timer);
+              resolve(false);
+            }
+          });
         return;
       }
     } catch {
