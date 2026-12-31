@@ -13,20 +13,30 @@ interface OpenBehaviorState {
   keyEvents: number;
   visibilitySwitches: number;
   pasteDetected: boolean;
+  composing: boolean;
 }
 
-const beh: OpenBehaviorState = {
-  startedAt: Date.now(),
-  seenMouse: false,
-  seenTouch: false,
-  seenKeyboard: false,
-  pointerEvents: 0,
-  keyEvents: 0,
-  visibilitySwitches: 0,
-  pasteDetected: false,
-};
+function createInitialState(): OpenBehaviorState {
+  return {
+    startedAt: Date.now(),
+    seenMouse: false,
+    seenTouch: false,
+    seenKeyboard: false,
+    pointerEvents: 0,
+    keyEvents: 0,
+    visibilitySwitches: 0,
+    pasteDetected: false,
+    composing: false,
+  };
+}
+
+let beh: OpenBehaviorState = createInitialState();
 
 let listenersInstalled = false;
+
+export function resetBehaviorState(): void {
+  beh = createInitialState();
+}
 
 export function ensureBehaviorListeners(): void {
   if (listenersInstalled || typeof globalThis.addEventListener !== "function") {
@@ -59,9 +69,33 @@ export function ensureBehaviorListeners(): void {
     "keydown",
     (e: Event) => {
       const ke = e as KeyboardEvent;
-      if (ke.isComposing) return;
+      if (ke.repeat || ke.isComposing || beh.composing) return;
       beh.seenKeyboard = true;
       beh.keyEvents++;
+    },
+    { passive: true },
+  );
+
+  globalThis.addEventListener(
+    "compositionstart",
+    () => {
+      beh.composing = true;
+    },
+    { passive: true },
+  );
+
+  globalThis.addEventListener(
+    "compositionend",
+    () => {
+      beh.composing = false;
+    },
+    { passive: true },
+  );
+
+  globalThis.addEventListener(
+    "blur",
+    () => {
+      beh.composing = false;
     },
     { passive: true },
   );
@@ -79,6 +113,9 @@ export function ensureBehaviorListeners(): void {
       "visibilitychange",
       () => {
         beh.visibilitySwitches++;
+        if (globalThis.document?.hidden) {
+          beh.composing = false;
+        }
       },
       { passive: true },
     );

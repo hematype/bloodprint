@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -94,6 +95,7 @@ test("CDN IIFE bundle exposes window.bp and window.BloodprintCollector", async (
   assert.equal(typeof sandbox.bp?.collect, "function");
   assert.equal(typeof sandbox.bp?.seal, "function");
   assert.equal(typeof sandbox.bp?.warm, "function");
+  assert.equal(typeof sandbox.bp?.resetBehavior, "function");
   assert.equal(sandbox.BloodprintCollector, sandbox.bp);
 });
 
@@ -258,6 +260,39 @@ test("Cloudflare proxy handles same-origin preflight locally", async () => {
   assert.match(response.headers.get("access-control-allow-headers"), /content-type/i);
 });
 
+test("listEvaluations accepts unscored and scored audit rows under strict null checks", () => {
+  execFileSync(process.execPath, [
+    "node_modules/typescript/bin/tsc", "--noEmit", "--strict", "--module", "NodeNext",
+    "--target", "ES2022", "test/audit.ts",
+  ]);
+});
+
+test("signed proxy strips referrer paths and omits unavailable or private origins", async () => {
+  for (const [headers, expected] of [
+    [{ Referer: "https://SHOP.Example.:8443/cart?token=private" }, { origin_host: "shop.example" }],
+    [{ Origin: "null", Referer: "https://shop.example/private" }, {}],
+    [{ Origin: "data:text/plain,private" }, {}],
+    [{ Origin: "https://192.0.2.1" }, {}],
+    [{ Referer: "https://[2001:db8::1]/" }, {}],
+    [{ Referer: "not a URL" }, {}],
+  ]) {
+    const proxy = createBloodprintProxy({
+      proxyKeyId: "edge_2", proxySecret: "test-secret",
+      fetch: async (_, init) => {
+        const sent = new Headers(init.headers);
+        assert.equal(sent.has("referer"), false);
+        assert.equal(sent.has("origin"), false);
+        const encoded = /,p=([^,]+)/.exec(sent.get("X-Bloodprint-Edge"))[1];
+        assert.deepEqual(JSON.parse(Buffer.from(encoded, "base64url")), {
+          key_id: "edge_2", ip_key_ver: "edge_2", ...expected,
+        });
+        return Response.json({});
+      },
+    });
+    await proxy(new Request(origin + "/_bp/collect", { method: "POST", headers, body: "{}" }));
+  }
+});
+
 test("Cloudflare proxy signs only edge telemetry and forwards only browser signals", async () => {
   const safeHeaders = {
     "user-agent": "Browser",
@@ -277,7 +312,7 @@ test("Cloudflare proxy signs only edge telemetry and forwards only browser signa
   const body = '{"version":3,"event_type":"login"}';
   const request = new Request(origin + "/signals/collect?secret=1", {
     method: "POST",
-    headers: { ...privateHeaders, ...safeHeaders },
+    headers: { ...privateHeaders, ...safeHeaders, Origin: "https://Pay.Example:8443", Referer: "https://shop.example/private" },
     body,
   });
   const fingerprint = "ab".repeat(32);
@@ -324,6 +359,8 @@ test("Cloudflare proxy signs only edge telemetry and forwards only browser signa
         .digest("hex");
       assert.equal(signature, expected);
       assert.deepEqual(JSON.parse(Buffer.from(encoded, "base64url")), {
+        origin_host: "pay.example", key_id: "edge_1", ip_key_ver: "edge_1",
+        client_ip_hmac: createHmac("sha256", "test-secret").update("client_ip:192.0.2.1").digest("hex"),
         http_protocol: "HTTP/3", tls_version: "TLSv1.3", tls_cipher: "AEAD-AES128-GCM-SHA256",
         tls_ciphers_sha1: "cipher-sha1", tls_extensions_sha1: "ext-sha1",
         tls_hello_len: 520, tls_kex_group: "X25519",
@@ -465,4 +502,193 @@ test("preseal() prefetches once, seal() consumes it once with zero network wait,
   const next = await seal({ event_type: "login", endpoint: "https://bloodprint.dev/v1/collect", fetch: mockFetch });
   assert.equal(calls, 2);
   assert.equal(next.sealed_token, "tok_2");
+});
+
+async function withMockBrowserEnv(caseName, fn) {
+  const winListeners = new Map();
+  const docListeners = new Map();
+  let winListenerAdds = 0;
+  let docListenerAdds = 0;
+  let matchMediaCalls = 0;
+  let nowMs = 1_700_000_000_000;
+
+  const origAdd = globalThis.addEventListener;
+  const origDoc = globalThis.document;
+  const origMatchMedia = globalThis.matchMedia;
+  const origIdle = globalThis.requestIdleCallback;
+  const origDateNow = Date.now;
+
+  const addTo = (map, type, listener) => {
+    const list = map.get(type) ?? [];
+    list.push(listener);
+    map.set(type, list);
+  };
+  const dispatchTo = (map, type, event = {}) => {
+    for (const listener of map.get(type) ?? []) {
+      listener(event);
+    }
+  };
+
+  globalThis.addEventListener = (type, listener) => {
+    winListenerAdds++;
+    addTo(winListeners, type, listener);
+  };
+  const mockDoc = {
+    hidden: false,
+    addEventListener: (type, listener) => {
+      docListenerAdds++;
+      addTo(docListeners, type, listener);
+    },
+  };
+  globalThis.document = mockDoc;
+  globalThis.matchMedia = () => {
+    matchMediaCalls++;
+    return { matches: false };
+  };
+  globalThis.requestIdleCallback = (cb) => {
+    cb();
+    return 1;
+  };
+  Date.now = () => nowMs;
+
+  try {
+    const mod = await import(
+      new URL(`../dist/index.mjs?case=${caseName}`, import.meta.url).href
+    );
+    await fn({
+      mod,
+      advance: (ms) => {
+        nowMs += ms;
+      },
+      dispatch: (type, event) => dispatchTo(winListeners, type, event),
+      dispatchDoc: (type, event) => dispatchTo(docListeners, type, event),
+      doc: mockDoc,
+      getListenerAdds: () => winListenerAdds + docListenerAdds,
+      getMatchMediaCalls: () => matchMediaCalls,
+    });
+  } finally {
+    globalThis.addEventListener = origAdd;
+    globalThis.document = origDoc;
+    globalThis.matchMedia = origMatchMedia;
+    globalThis.requestIdleCallback = origIdle;
+    Date.now = origDateNow;
+  }
+}
+
+test("resetBehavior() clears behavior and invalidates unused preseal without dropping warm probes or duplicating listeners", async () => {
+  await withMockBrowserEnv("open-reset-behavior", async ({
+    mod,
+    advance,
+    dispatch,
+    dispatchDoc,
+    getListenerAdds,
+    getMatchMediaCalls,
+  }) => {
+    assert.equal(typeof mod.bp.resetBehavior, "function");
+    assert.equal(typeof mod.resetBehavior, "function");
+
+    mod.bp.warm();
+    const warmListeners = getListenerAdds();
+    await mod.bp.collect({ event_type: "identify" });
+    const warmProbeCalls = getMatchMediaCalls();
+    assert.ok(warmListeners > 0, "expected warm() to install listeners");
+    assert.ok(warmProbeCalls > 0, "expected warm() to run static probes");
+
+    dispatch("pointermove", { pointerType: "mouse" });
+    dispatch("keydown", { repeat: false, isComposing: false });
+    dispatch("paste", {});
+    dispatchDoc("visibilitychange", {});
+    advance(2_000);
+
+    const postedPayloads = [];
+    const mockFetch = async (_url, init) => {
+      postedPayloads.push(JSON.parse(String(init.body)));
+      return Response.json({
+        sealed_token: `tok_${postedPayloads.length}`,
+        expires_in: 120,
+      });
+    };
+
+    const pre = await mod.bp.preseal({
+      event_type: "checkout",
+      endpoint: "https://example.test/v1/collect",
+      fetch: mockFetch,
+    });
+    assert.equal(pre.sealed_token, "tok_1");
+    assert.equal(postedPayloads[0].behavior.key_events, 1);
+
+    // Start a fresh interaction without dropping warm probes or duplicating listeners.
+    mod.bp.resetBehavior();
+    assert.equal(getListenerAdds(), warmListeners);
+    assert.equal(getMatchMediaCalls(), warmProbeCalls);
+
+    const cleared = await mod.bp.collect({ event_type: "checkout" });
+    assert.equal(getMatchMediaCalls(), warmProbeCalls);
+    assert.equal(cleared.payload.behavior.key_events, 0);
+    assert.equal(cleared.payload.behavior.pointer_events, 0);
+    assert.equal(cleared.payload.behavior.paste_detected, false);
+    assert.equal(cleared.payload.behavior.visibility_switches, 0);
+    assert.equal(cleared.payload.behavior.input_modality, "none");
+    assert.equal(cleared.payload.behavior.dwell_ms, 0);
+
+    // Subsequent input is counted once (no duplicate listeners) and seal() ignores the invalidated preseal.
+    advance(150);
+    dispatch("keydown", { repeat: false, isComposing: false });
+    dispatch("keydown", { repeat: false, isComposing: false });
+
+    const sealed = await mod.bp.seal({
+      event_type: "checkout",
+      endpoint: "https://example.test/v1/collect",
+      fetch: mockFetch,
+    });
+    assert.equal(sealed.sealed_token, "tok_2");
+    assert.equal(postedPayloads.length, 2);
+    assert.equal(postedPayloads[1].behavior.key_events, 2);
+    assert.equal(postedPayloads[1].behavior.dwell_ms, 150);
+    assert.equal(getMatchMediaCalls(), warmProbeCalls);
+  });
+});
+
+test("open collector ignores key autorepeat and composition events as independent presses", async () => {
+  await withMockBrowserEnv("open-repeat-composition", async ({ mod, dispatch }) => {
+    mod.bp.warm();
+
+    const guardedKeyEvent = (extra = {}) =>
+      Object.defineProperties(
+        { repeat: false, isComposing: false, ...extra },
+        {
+          key: { get() { throw new Error("must not read key"); } },
+          code: { get() { throw new Error("must not read code"); } },
+          keyCode: { get() { throw new Error("must not read keyCode"); } },
+          which: { get() { throw new Error("must not read which"); } },
+        },
+      );
+
+    // 1 real press + 3 autorepeats -> should count 1.
+    dispatch("keydown", guardedKeyEvent());
+    dispatch("keydown", guardedKeyEvent({ repeat: true }));
+    dispatch("keydown", guardedKeyEvent({ repeat: true }));
+    dispatch("keydown", guardedKeyEvent({ repeat: true }));
+
+    // Composition lifecycle (including a keydown with isComposing: false during composition) -> 0 presses.
+    dispatch("compositionstart", {});
+    dispatch("keydown", guardedKeyEvent({ isComposing: false }));
+    dispatch("keydown", guardedKeyEvent({ isComposing: true }));
+    dispatch("compositionend", {});
+
+    // Standalone isComposing keydown -> 0 presses.
+    dispatch("keydown", guardedKeyEvent({ isComposing: true }));
+
+    // Clean press after compositionend -> counts (2).
+    dispatch("keydown", guardedKeyEvent());
+
+    // Blur mid-composition recovers cleanly for the next press -> counts (3).
+    dispatch("compositionstart", {});
+    dispatch("blur", {});
+    dispatch("keydown", guardedKeyEvent());
+
+    const { payload } = await mod.bp.collect({ event_type: "checkout" });
+    assert.equal(payload.behavior.key_events, 3);
+    assert.equal(payload.behavior.input_modality, "keyboard");
+  });
 });

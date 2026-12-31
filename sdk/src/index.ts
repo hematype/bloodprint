@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Bloodprint thin browser signal collector & sealed token helper.
-import { ensureBehaviorListeners, summarizeBehavior } from "./behavior.ts";
+import {
+  ensureBehaviorListeners,
+  resetBehaviorState,
+  summarizeBehavior,
+} from "./behavior.ts";
 import {
   getStaticProbes,
   probeAutomation,
@@ -270,6 +274,17 @@ export async function seal(options?: SealOptions): Promise<SealResult> {
   return fetchSealedToken(options);
 }
 
+/**
+ * Clear accumulated interaction state and invalidate any unused pre-sealed tokens
+ * without dropping warm static probes or duplicating passive listeners.
+ * Call at the start of a form or checkout step in single-page apps.
+ */
+export function resetBehavior(): void {
+  presealCache.clear();
+  resetBehaviorState();
+  ensureBehaviorListeners();
+}
+
 /** Clear the cached static probe snapshot and any unused pre-sealed tokens. */
 export function resetCache(): void {
   presealCache.clear();
@@ -282,6 +297,7 @@ export const bp = {
   collect,
   preseal,
   seal,
+  resetBehavior,
   resetCache,
 } as const;
 

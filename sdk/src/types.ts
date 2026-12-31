@@ -474,9 +474,9 @@ export interface EvaluationAuditRow {
   actor_kind: string;
   actor_name: string | null;
   verification: string;
-  risk_score: number;
+  risk_score: number | null;
   enforced_action: string;
-  recommended_action: string;
+  recommended_action: string | null;
   shadow_mode: number;
   policy_profile: string;
   downgraded_from: string | null;

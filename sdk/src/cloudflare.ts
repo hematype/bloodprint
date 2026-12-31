@@ -104,10 +104,38 @@ export function extractCfEdgeTelemetry(
   return edge;
 }
 
-export async function signEdgeTelemetry(
+function originHost(headers: Headers): string | undefined {
+  const raw = headers.get("Origin") ?? headers.get("Referer");
+  if (!raw) return;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return;
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
+    // URL normalizes numeric IPv4 spellings. IPv6 literals include brackets.
+    if (host.length > 253 || /^[\d.]+$/.test(host) || !/^[a-z0-9.-]+$/.test(host)) return;
+    return host;
+  } catch {
+    return;
+  }
+}
+
+function importProxyKey(secret: string) {
+  return crypto.subtle.importKey(
+    "raw", utf8.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+}
+
+async function hmacHex(key: CryptoKey, message: string): Promise<string> {
+  const mac = await crypto.subtle.sign("HMAC", key, utf8.encode(message));
+  let hex = "";
+  for (const byte of new Uint8Array(mac)) hex += byte.toString(16).padStart(2, "0");
+  return hex;
+}
+
+async function signedHeader(
   payload: Record<string, unknown>,
   proxyKeyId: string,
-  proxySecret: string,
+  key: CryptoKey,
   timestampSec = Math.floor(Date.now() / 1000),
 ): Promise<string> {
   let binary = "";
@@ -115,15 +143,17 @@ export async function signEdgeTelemetry(
     binary += String.fromCharCode(byte);
   }
   const p = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  const key = await crypto.subtle.importKey(
-    "raw", utf8.encode(proxySecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
-  );
-  const mac = await crypto.subtle.sign(
-    "HMAC", key, utf8.encode(`${timestampSec}.${proxyKeyId}.${p}`),
-  );
-  let hex = "";
-  for (const byte of new Uint8Array(mac)) hex += byte.toString(16).padStart(2, "0");
+  const hex = await hmacHex(key, `${timestampSec}.${proxyKeyId}.${p}`);
   return `t=${timestampSec},kid=${proxyKeyId},p=${p},v1=${hex}`;
+}
+
+export async function signEdgeTelemetry(
+  payload: Record<string, unknown>,
+  proxyKeyId: string,
+  proxySecret: string,
+  timestampSec?: number,
+): Promise<string> {
+  return signedHeader(payload, proxyKeyId, await importProxyKey(proxySecret), timestampSec);
 }
 
 function selectHeaders(source: Headers, names: string[]): Headers {
@@ -212,9 +242,17 @@ export function createBloodprintProxy(
     headers.set("Content-Type", "text/plain;charset=UTF-8");
     if (proxyKeyId && proxySecret) {
       const { cf } = request as Request & { cf?: Record<string, unknown> };
-      const signature = await signEdgeTelemetry(
-        extractCfEdgeTelemetry(cf), proxyKeyId, proxySecret, nowSec?.(),
-      );
+      const key = await importProxyKey(proxySecret);
+      const edge = extractCfEdgeTelemetry(cf);
+      edge.key_id = proxyKeyId;
+      // Rotation issues a fresh key ID, which identifies the IP hashing key.
+      edge.ip_key_ver = proxyKeyId;
+      edge.origin_host = originHost(request.headers);
+      const ip = request.headers.get("CF-Connecting-IP")?.trim();
+      if (ip && /^[0-9a-f:.]{2,45}$/i.test(ip)) {
+        edge.client_ip_hmac = await hmacHex(key, "client_ip:" + ip);
+      }
+      const signature = await signedHeader(edge, proxyKeyId, key, nowSec?.());
       headers.set("X-Bloodprint-Edge", signature);
     }
     const response = await fetchFn(`${upstream}/v1/collect`, {
