@@ -1,10 +1,10 @@
 # `@hematype/bloodprint`
 
-Non-blocking browser signal collector, one-line sealed token helper, signed Cloudflare Workers first-party proxy connector, and typed server client for [Bloodprint](https://bloodprint.dev).
+Non-blocking browser signal collector, one-line sealed token helper, signed Cloudflare Workers first-party proxy connector, and typed server client for [Bloodprint](https://bloodprint.dev) and **Bloodprint Cloud**.
 
 - **Zero runtime dependencies**
-- **Built with `tsdown` + `rolldown`** (~4.3 KB Brotli slim OSS bundle; hosted `https://bloodprint.dev/bp.js` is ~7.6 KB Brotli with Cloud anti-stealth probes)
-- **Idle pre-warming & frame-yielding** so static hardware/graphics/cross-realm probes run once per page load without stalling input or rendering
+- **Built with `tsdown` + `rolldown`** (slim open-source bundle; hosted `https://bloodprint.dev/bp.js` adds Bloodprint Cloud edge/browser telemetry)
+- **Idle pre-warming & frame-yielding** so static hardware and graphics probes run once per page load without stalling input or rendering
 - **Three runtime exports**: browser (`@hematype/bloodprint`), server (`@hematype/bloodprint/server` for Node 20+, Cloudflare Workers, Deno, Bun), and Cloudflare first-party signed proxy connector (`@hematype/bloodprint/cloudflare`)
 
 ## Install
@@ -13,7 +13,7 @@ Non-blocking browser signal collector, one-line sealed token helper, signed Clou
 npm install @hematype/bloodprint
 ```
 
-Or drop the pre-warmed CDN bundle into HTML:
+Or load the hosted Bloodprint Cloud bundle into HTML:
 
 ```html
 <link rel="preconnect" href="https://bloodprint.dev" crossorigin>
@@ -29,40 +29,47 @@ For rolling v3 caching or exact-version immutable caching with Subresource Integ
 <!-- Exact immutable version (1-year cache + SRI) -->
 <script
   async
-  src="https://bloodprint.dev/bp/v3.1.1.js"
-  integrity="sha384-nIfxc7a4rzwHkhd6wSUvgyoTAYeJyb4G9MxzD4CVlFNyiaZswA6v6kYU9kMrFPk8"
+  src="https://bloodprint.dev/bp/v3.3.0.js"
+  integrity="sha384-25q6nHfPX/G6swHZLhryB6D7sfk4r8PEPWYj5VBSB6trL7Mp6Nwda6uPPlwfcJHj"
   crossorigin="anonymous"
 ></script>
 ```
 
-## Browser: one-line sealed token
+## Browser: one-line sealed token & SPA behavior resets
 
 ```ts
 import { bp } from "@hematype/bloodprint";
 
-// Optional: pre-warm static probes during idle time, or preseal on form focus
-// so the subsequent bp.seal() resolves immediately from memory
+// Optional: pre-warm static probes during idle time.
 bp.warm();
-formEl.addEventListener("focusin", () => void bp.preseal({ event_type: "login" }), { once: true });
 
-// At login, signup, payee add, or checkout: collect + seal at the edge in one call
-const { sealed_token } = await bp.seal({ event_type: "login" });
+// On SPA navigation into a checkout, login, or payee-add flow, clear prior
+// interaction buffers and any unused preseal cache:
+bp.resetBehavior();
+
+// Call bp.seal() at submit time after the user completes form input.
+// Reserve bp.preseal() for low-interaction flows where submit-time input timing
+// is not needed; premature preseal() on focus omits subsequent checkout typing.
+const { sealed_token } = await bp.seal({ event_type: "checkout" });
 
 // Send only the opaque sealed_token to your own backend
-await fetch("/api/login", {
+await fetch("/api/checkout", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ email, sealed_token }),
+  body: JSON.stringify({ orderId, sealed_token }),
 });
 ```
+
+Neither the open-source SDK nor hosted `bp.js` ever reads typed characters, key identities (`key`, `code`, `keyCode`, `which`, `charCode`, `location`), clipboard contents, passwords, or raw payment card numbers.
 
 Using the CDN script tag directly:
 
 ```js
+window.bp.resetBehavior();
 const { sealed_token } = await window.bp.seal({ event_type: "login" });
 ```
 
-## Server: typed evaluation, policies, evidence packs & webhook verification
+## Server: typed evaluation, audit rows, policies & webhook verification
 
 ```ts
 import { Bloodprint, verifyWebhookSignature } from "@hematype/bloodprint/server";
@@ -95,9 +102,18 @@ const valid = await verifyWebhookSignature(
 );
 ```
 
+### Nullable `signals_only` audit fields
+
+When listing stored evaluations (`EvaluationAuditRow`), `signals_only` rows carry no L5 risk score or recommendation:
+
+- `risk_score: number | null` (`null` for `signals_only` evaluations)
+- `recommended_action: string | null` (`null` for `signals_only` evaluations)
+
+Handle `null` explicitly instead of treating unscored rows as `0` or `"allow"`.
+
 ## First-party Cloudflare proxy (`@hematype/bloodprint/cloudflare`)
 
-Mount Bloodprint on your own origin (for example `https://app.example.com/_bp/bp.js` and `https://app.example.com/_bp/collect`) to preserve same-origin collection against third-party tracker blockers while forwarding HMAC-signed edge telemetry (`X-Bloodprint-Edge`) to Bloodprint Cloud:
+Mount Bloodprint on your own origin (for example `https://app.example.com/_bp/bp.js` and `https://app.example.com/_bp/collect`) to preserve same-origin collection against third-party blockers while forwarding HMAC-SHA256 signed edge telemetry (`X-Bloodprint-Edge`) to Bloodprint Cloud:
 
 ```ts
 import { createBloodprintProxy } from "@hematype/bloodprint/cloudflare";
@@ -127,6 +143,15 @@ const { sealed_token } = await bp.seal({
   endpoint: "/_bp/collect",
 });
 ```
+
+### Signed browser provenance & proxy-key rotation
+
+`createBloodprintProxy` includes two privacy-preserving provenance fields inside the HMAC-SHA256 signed `X-Bloodprint-Edge` JSON payload (alongside proxy key ID/version):
+
+- `origin_host`: normalized hostname extracted from `Origin` or `Referer` (never raw URL paths, query strings, or IP literals).
+- `client_ip_hmac`: keyed HMAC-SHA256 derived from browser `cf-connecting-ip` using `proxySecret` (zero raw client IP is sent on the wire).
+
+> **Proxy-key rotation warning:** Rotating your proxy key invalidates the previous signing secret immediately and changes the keyed `client_ip_hmac` scope for subsequent collections. Update `BLOODPRINT_PROXY_KEY_ID` and `BLOODPRINT_PROXY_SECRET` in your Worker immediately after rotating, and do not compare proxy IP hashes across key versions.
 
 ## License
 
