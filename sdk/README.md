@@ -151,7 +151,7 @@ const { sealed_token } = await bp.seal({
 - `origin_host`: normalized hostname extracted from `Origin` or `Referer` (never raw URL paths, query strings, or IP literals).
 - `client_ip_hmac`: keyed HMAC-SHA256 derived from browser `cf-connecting-ip` using `proxySecret` (zero raw client IP is sent on the wire).
 
-> **Proxy-key rotation warning:** Rotating your proxy key invalidates the previous signing secret immediately and changes the keyed `client_ip_hmac` scope for subsequent collections. Update `BLOODPRINT_PROXY_KEY_ID` and `BLOODPRINT_PROXY_SECRET` in your Worker immediately after rotating, and do not compare proxy IP hashes across key versions.
+> **Proxy-key rotation warning:** Rotating your proxy key starts a drain of up to 30 seconds across edge isolates before the previous signing secret expires, and changes the keyed `client_ip_hmac` scope for subsequent collections. Update `BLOODPRINT_PROXY_KEY_ID` and `BLOODPRINT_PROXY_SECRET` in your Worker right away after rotating, and do not compare proxy IP hashes across key versions.
 
 ## License
 
