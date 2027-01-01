@@ -1,6 +1,6 @@
 {
   "name": "@hematype/bloodprint",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "description": "Non-blocking browser signal collector, sealed token helper, signed Cloudflare first-party proxy connector, and typed server client for Bloodprint.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
