@@ -747,6 +747,47 @@ test("open collector avoids clean-Chrome false positives and tolerates 55ms WebG
       });
       const mobile = await mod.bp.collect({ event_type: "identify", fresh: true });
       assert.equal(mobile.payload.automation.chrome_runtime_missing, false);
+
+      // Background / prerendered tabs with 0x0 outer dimensions must not flag zero_outer_dimensions.
+      const origOw = globalThis.outerWidth;
+      const origOh = globalThis.outerHeight;
+      const origVis = Object.getOwnPropertyDescriptor(globalThis.document, "visibilityState");
+      const origPre = Object.getOwnPropertyDescriptor(globalThis.document, "prerendering");
+      try {
+        globalThis.outerWidth = 0;
+        globalThis.outerHeight = 0;
+        Object.defineProperty(globalThis.document, "visibilityState", {
+          configurable: true,
+          value: "hidden",
+        });
+        const hiddenTab = await mod.bp.collect({ event_type: "identify", fresh: true });
+        assert.equal(hiddenTab.payload.automation.zero_outer_dimensions, false);
+
+        Object.defineProperty(globalThis.document, "visibilityState", {
+          configurable: true,
+          value: "visible",
+        });
+        Object.defineProperty(globalThis.document, "prerendering", {
+          configurable: true,
+          value: true,
+        });
+        const prerenderTab = await mod.bp.collect({ event_type: "identify", fresh: true });
+        assert.equal(prerenderTab.payload.automation.zero_outer_dimensions, false);
+
+        Object.defineProperty(globalThis.document, "prerendering", {
+          configurable: true,
+          value: false,
+        });
+        const visibleZero = await mod.bp.collect({ event_type: "identify", fresh: true });
+        assert.equal(visibleZero.payload.automation.zero_outer_dimensions, true);
+      } finally {
+        globalThis.outerWidth = origOw;
+        globalThis.outerHeight = origOh;
+        if (origVis) Object.defineProperty(globalThis.document, "visibilityState", origVis);
+        else delete globalThis.document.visibilityState;
+        if (origPre) Object.defineProperty(globalThis.document, "prerendering", origPre);
+        else delete globalThis.document.prerendering;
+      }
     } finally {
       if (origChrome === undefined) delete globalThis.chrome;
       else globalThis.chrome = origChrome;
