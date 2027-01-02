@@ -155,7 +155,7 @@ function probeWebGPU(): Promise<
           done = true;
           resolve({});
         }
-      }, 35);
+      }, 150);
       gpu
         .requestAdapter()
         .then((adapter) => {
@@ -620,9 +620,11 @@ export function probeAutomation(): AutomationSignals {
   const hasPhantom = Boolean(g._phantom || g.callPhantom);
 
   const ua = nav.userAgent || "";
-  const isChromeUa = /Chrome\//.test(ua) && !/Edg\/|OPR\//.test(ua);
-  const chromeRuntimeMissing =
-    isChromeUa && (!g.chrome || typeof g.chrome.runtime === "undefined");
+  // Modern Chrome (120+) omits window.chrome.runtime unless an extension with
+  // externally_connectable is active; check window.chrome itself on desktop Chrome only.
+  const isDesktopChromeUa =
+    /Chrome\//.test(ua) && !/Edg\/|OPR\/|Mobile|Android|iPhone|iPad/.test(ua);
+  const chromeRuntimeMissing = isDesktopChromeUa && !g.chrome;
   const zeroOuter =
     typeof g.outerWidth === "number" &&
     typeof g.outerHeight === "number" &&
