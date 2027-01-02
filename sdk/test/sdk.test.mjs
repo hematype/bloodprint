@@ -692,3 +692,68 @@ test("open collector ignores key autorepeat and composition events as independen
     assert.equal(payload.behavior.input_modality, "keyboard");
   });
 });
+
+test("open collector avoids clean-Chrome false positives and tolerates 55ms WebGPU adapter init", async () => {
+  await withMockBrowserEnv("chrome-webgpu-stability", async ({ mod }) => {
+    const origChrome = globalThis.chrome;
+    const origUa = Object.getOwnPropertyDescriptor(globalThis.navigator, "userAgent");
+    const origGpu = Object.getOwnPropertyDescriptor(globalThis.navigator, "gpu");
+    try {
+      Object.defineProperty(globalThis.navigator, "userAgent", {
+        configurable: true,
+        value:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+      });
+      // Clean Chrome 120+ profile: window.chrome exists, chrome.runtime is undefined.
+      globalThis.chrome = {};
+      Object.defineProperty(globalThis.navigator, "gpu", {
+        configurable: true,
+        value: {
+          requestAdapter: () =>
+            new Promise((resolve) =>
+              setTimeout(
+                () =>
+                  resolve({
+                    info: { vendor: "apple", architecture: "metal-3" },
+                    limits: {
+                      maxTextureDimension2D: 16384,
+                      maxBindGroups: 4,
+                      maxBufferSize: 268435456,
+                      maxComputeInvocationsPerWorkgroup: 1024,
+                      maxComputeWorkgroupStorageSize: 32768,
+                    },
+                  }),
+                55,
+              ),
+            ),
+        },
+      });
+      const clean = await mod.bp.collect({ event_type: "identify", fresh: true });
+      assert.equal(clean.payload.automation.chrome_runtime_missing, false);
+      assert.equal(clean.payload.graphics.webgpu_vendor, "apple");
+      assert.equal(clean.payload.graphics.webgpu_arch, "metal-3");
+      assert.ok(clean.payload.graphics.webgpu_limits_hash);
+
+      // Missing window.chrome on desktop Chrome still flags true.
+      delete globalThis.chrome;
+      const missing = await mod.bp.collect({ event_type: "identify", fresh: true });
+      assert.equal(missing.payload.automation.chrome_runtime_missing, true);
+
+      // Mobile Chrome without window.chrome must not flag false positive.
+      Object.defineProperty(globalThis.navigator, "userAgent", {
+        configurable: true,
+        value:
+          "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36",
+      });
+      const mobile = await mod.bp.collect({ event_type: "identify", fresh: true });
+      assert.equal(mobile.payload.automation.chrome_runtime_missing, false);
+    } finally {
+      if (origChrome === undefined) delete globalThis.chrome;
+      else globalThis.chrome = origChrome;
+      if (origUa) Object.defineProperty(globalThis.navigator, "userAgent", origUa);
+      else delete globalThis.navigator.userAgent;
+      if (origGpu) Object.defineProperty(globalThis.navigator, "gpu", origGpu);
+      else delete globalThis.navigator.gpu;
+    }
+  });
+});
