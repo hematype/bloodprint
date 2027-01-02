@@ -74,6 +74,7 @@ const { sealed_token } = await window.bp.seal({ event_type: "login" });
 ```ts
 import { Bloodprint, verifyWebhookSignature } from "@hematype/bloodprint/server";
 
+// Store your live secret key (bp_sk_live_…) in the server environment.
 const bloodprint = new Bloodprint({
   apiKey: process.env.BLOODPRINT_API_KEY!,
 });
@@ -87,6 +88,8 @@ const result = await bloodprint.evaluate({
 
 console.log(
   result.device.device_id,
+  result.device.persistence,
+  result.event_id,
   result.actor.kind,
   result.actor.verification,
   result.decision.action,
@@ -101,6 +104,9 @@ const valid = await verifyWebhookSignature(
   process.env.BLOODPRINT_WEBHOOK_SECRET!,
 );
 ```
+
+Device IDs start with `dev_` and event IDs start with `evt_`. Each prefix precedes 24 lowercase Crockford Base32 characters.
+Read `result.device.persistence` to distinguish `strong`, `moderate`, and `edge_only` observations.
 
 ### Nullable `signals_only` audit fields
 

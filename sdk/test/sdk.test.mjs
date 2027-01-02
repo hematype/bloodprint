@@ -107,7 +107,7 @@ test("Bloodprint server client sends Bearer auth and parses structured errors", 
       return new Response(
         JSON.stringify({
           id: "eval_1",
-          event_id: "bp_evt_123",
+          event_id: "evt_wfxkt9x2wx6wrrma96ewtrw0",
           plan: "pro",
           signal_source: "browser_sdk",
           version: 3,
@@ -115,7 +115,7 @@ test("Bloodprint server client sends Bearer auth and parses structured errors", 
           status: "complete",
           degraded: [],
           event_type: "payment",
-          device: { device_id: "bp_dev_123" },
+          device: { device_id: "dev_fwf7crxr1dg7zrk2d4k1p428" },
           actor: { kind: "human", verification: "observed" },
           decision: { action: "allow", risk_score: 0 },
         }),
@@ -133,7 +133,7 @@ test("Bloodprint server client sends Bearer auth and parses structured errors", 
   };
 
   const client = new Bloodprint({
-    apiKey: "bp_live_test",
+    apiKey: "bp_sk_live_test",
     baseUrl: "https://bloodprint.dev/",
     fetch: mockFetch,
   });
@@ -145,7 +145,7 @@ test("Bloodprint server client sends Bearer auth and parses structured errors", 
   });
   assert.equal(res.id, "eval_1");
   assert.equal(calls[0].url, "https://bloodprint.dev/v1/evaluate");
-  assert.equal(calls[0].headers.Authorization, "Bearer bp_live_test");
+  assert.equal(calls[0].headers.Authorization, "Bearer bp_sk_live_test");
   assert.equal(JSON.parse(calls[0].body).version, 3);
 
   await assert.rejects(
@@ -462,7 +462,7 @@ test("v3 probes report client_clock_unix, mountPath alias, JA4 signals, and serv
 
   const seen = [];
   const client = new Bloodprint({
-    apiKey: "hema_test",
+    apiKey: "bp_sk_live_test",
     fetch: async (url, init) => {
       seen.push(`${init.method} ${url}`);
       return Response.json({ ok: true });

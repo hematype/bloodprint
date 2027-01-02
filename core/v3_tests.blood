@@ -7,6 +7,27 @@ test "sha256 matches NIST standard test vectors" {
     assert sha256_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
 }
 
+priv fn assert_id(id: str, prefix: str) {
+    assert id.starts_with(prefix)
+    assert id.len() == 28
+    for i in 4u64..28u64 {
+        assert "0123456789abcdefghjkmnpqrstvwxyz".contains(id[i..i + 1])
+    }
+}
+
+test "edge-only and moderate observations use the same ID format" {
+    let edge: IdentifyReport = std.json.decode(identify_v3(r#"{"version":3,"network":{"http_protocol":"HTTP/3"}}"#) ?? "")?
+    assert edge.device.persistence == "edge_only"
+    // Fixed vectors check digest truncation and bit order in both IDs.
+    assert edge.device.device_id == "dev_fwf7crxr1dg7zrk2d4k1p428"
+    assert edge.event_id == "evt_wfxkt9x2wx6wrrma96ewtrw0"
+
+    let moderate: IdentifyReport = std.json.decode(identify_v3(r#"{"version":3,"device":{"platform":"MacIntel","hardware_concurrency":8}}"#) ?? "")?
+    assert moderate.device.persistence == "moderate"
+    assert_id(moderate.device.device_id, "dev_")
+    assert_id(moderate.event_id, "evt_")
+}
+
 test "local cookieless device_id survives incognito, VPN, DST transitions, zoom, and monitor docking" {
     let normal = r#"{"version":3,"device":{"platform":"MacIntel","arch":"arm64","hardware_concurrency":10,"device_memory_gb":16,"max_touch_points":0,"screen_width":1728,"screen_height":1117,"color_depth":30,"pixel_ratio_x100":200,"cookies_enabled":true,"incognito_likely":false},"browser":{"user_agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","language":"en-US","timezone":"America/Chicago","timezone_offset_min":360},"graphics":{"webgl_vendor":"Apple Inc.","webgl_renderer":"Apple M3 Pro","webgl_caps_hash":"aabbccdd","canvas_geometry_hash":"c8f10a9b","audio_hash":"a410b9fe","fonts_hash":"f9910e2a","font_count":42},"network":{"http_protocol":"HTTP/3","tls_version":"TLSv1.3","asn":7922,"country":"US","is_vpn":false}}"#
     let drifted = r#"{"version":3,"device":{"platform":"MacIntel","arch":"arm64","hardware_concurrency":10,"device_memory_gb":16,"max_touch_points":0,"screen_width":2560,"screen_height":1440,"color_depth":30,"pixel_ratio_x100":150,"cookies_enabled":false,"incognito_likely":true},"browser":{"user_agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/132.0.0.0 Safari/537.36","language":"en-US","timezone":"America/Chicago","timezone_offset_min":300},"graphics":{"webgl_vendor":"Apple Inc.","webgl_renderer":"Apple M3 Pro","webgl_caps_hash":"aabbccdd","canvas_geometry_hash":"c8f10a9b","audio_hash":"a410b9fe","fonts_hash":"f9910e2a","font_count":42},"network":{"http_protocol":"HTTP/2","tls_version":"TLSv1.3","asn":9009,"country":"DE","is_vpn":true}}"#
@@ -19,8 +40,9 @@ test "local cookieless device_id survives incognito, VPN, DST transitions, zoom,
     assert r1.version == 3u64
     assert r1.engine == "bloodprint-oss-v3"
     assert r1.status == "complete"
-    assert r1.event_id.starts_with("bp_evt_")
-    assert r1.device.device_id.starts_with("bp_dev_")
+    assert r1.device.persistence == "strong"
+    assert_id(r1.event_id, "evt_")
+    assert_id(r1.device.device_id, "dev_")
     assert r1.device.device_id == r2.device.device_id
     assert r1.event_id != r2.event_id
     assert r1.device.device_id != r3.device.device_id

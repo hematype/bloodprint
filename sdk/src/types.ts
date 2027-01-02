@@ -290,6 +290,7 @@ export interface EvaluateInput {
 }
 
 export interface DeviceSummary {
+  /** `dev_` plus 24 lowercase Crockford Base32 characters for every persistence level. */
   device_id: string;
   credential_id?: string;
   persistence: "strong" | "moderate" | "edge_only";
@@ -420,6 +421,7 @@ export interface MandateSummary {
 
 export interface EvaluationResponse {
   id: string;
+  /** Exact observation ID with `evt_` plus 24 lowercase Crockford Base32 characters. */
   event_id: string;
   plan: string;
   signal_source: "first_party_proxy" | "browser_sdk" | "server_only";
@@ -642,6 +644,7 @@ export interface EvidencePackResponse {
 }
 
 export interface BloodprintClientOptions {
+  /** Server-side Bloodprint Cloud secret key. Live keys start with `bp_sk_live_`. */
   apiKey: string;
   /** Defaults to https://bloodprint.dev */
   baseUrl?: string;
