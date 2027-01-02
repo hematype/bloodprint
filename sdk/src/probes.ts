@@ -625,7 +625,13 @@ export function probeAutomation(): AutomationSignals {
   const isDesktopChromeUa =
     /Chrome\//.test(ua) && !/Edg\/|OPR\/|Mobile|Android|iPhone|iPad/.test(ua);
   const chromeRuntimeMissing = isDesktopChromeUa && !g.chrome;
+  // Background tabs, Chrome omnibox prerenders, and minimized windows legitimately
+  // report 0x0 outer dimensions; only flag when the document is actively visible.
+  const isPageVisible =
+    (typeof doc.visibilityState !== "string" || doc.visibilityState === "visible") &&
+    !(doc as { prerendering?: boolean }).prerendering;
   const zeroOuter =
+    isPageVisible &&
     typeof g.outerWidth === "number" &&
     typeof g.outerHeight === "number" &&
     g.outerWidth === 0 &&
