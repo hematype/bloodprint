@@ -193,6 +193,28 @@ pub fn short_hash(prefix: str, input: str, hex_chars: u64) -> str {
     short_hash_bytes(prefix, raw.view_of(), hex_chars)
 }
 
+priv const CROCKFORD: str = "0123456789abcdefghjkmnpqrstvwxyz"
+
+/// Encode the first 120 SHA-256 bits MSB-first, eight digits per five bytes.
+priv fn identity_hash(prefix: str, data: [u8]) -> str {
+    let digest = sha256_bytes(data)
+    let out = std.bytes.Bytes.with_capacity(prefix.len() + 24)
+    out.push_str(prefix)
+    for g in 0u64..3u64 {
+        let base = g * 5
+        let bits = (digest[base].to_u64() << 32)
+            | (digest[base + 1].to_u64() << 24)
+            | (digest[base + 2].to_u64() << 16)
+            | (digest[base + 3].to_u64() << 8)
+            | digest[base + 4].to_u64()
+        for k in 0u64..8u64 {
+            let digit = (bits >> (35 - k * 5)) & 31
+            out.push_byte(CROCKFORD.byte(digit))
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "0" }
+}
+
 priv fn push_lower_trimmed(mut out: std.bytes.Bytes, s: str) -> bool {
     let t = s.trim()
     if t.is_empty() { return false }
@@ -376,21 +398,21 @@ pub fn derive_device_identity(
     seed.push_str(device_class)
     seed.push_byte(10u8)
 
-    let (prefix, persistence, coverage) = if (gfx_count + ren_count) >= 2u64 && hw_count >= 2u64 {
+    let (persistence, coverage) = if (gfx_count + ren_count) >= 2u64 && hw_count >= 2u64 {
         seed.push_bytes(hw.view_of())
         seed.push_bytes(gfx.view_of())
         seed.push_bytes(ren.view_of())
         seed.push_bytes(loc.view_of())
         let bonus: u64 = std.num.min(total_client_signals, 14u64) * 2u64
         let cov: u64 = std.num.min(71u64 + bonus, 99u64)
-        ("bp_dev_", "strong", cov)
+        ("strong", cov)
     } else if total_client_signals >= 2u64 {
         seed.push_bytes(hw.view_of())
         seed.push_bytes(gfx.view_of())
         seed.push_bytes(ren.view_of())
         seed.push_bytes(loc.view_of())
         let cov: u64 = std.num.min(44u64 + total_client_signals * 5u64, 78u64)
-        ("bp_dev_", "moderate", cov)
+        ("moderate", cov)
     } else {
         if req.browser is .Some(b) {
             let _ = push_field(mut seed, "ua", b.user_agent)
@@ -399,17 +421,17 @@ pub fn derive_device_identity(
         }
         seed.push_bytes(net.view_of())
         let cov: u64 = if net_count >= 3u64 { 38u64 } else if net_count >= 1u64 { 26u64 } else { 12u64 }
-        ("bp_edge_", "edge_only", cov)
+        ("edge_only", cov)
     }
 
-    let device_id = short_hash_bytes(prefix, seed.view_of(), 24u64)
+    let device_id = identity_hash("dev_", seed.view_of())
 
     // Event ID includes volatile display/network/DST diagnostics for auditability.
     let obs = std.bytes.Bytes.with_capacity(640u64)
     obs.push_bytes(seed.view_of())
     obs.push_bytes(vol.view_of())
     obs.push_bytes(net.view_of())
-    let event_id = short_hash_bytes("bp_evt_", obs.view_of(), 24u64)
+    let event_id = identity_hash("evt_", obs.view_of())
 
     let incognito_resilient = persistence == "strong"
     DerivedIdentity {

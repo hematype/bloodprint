@@ -7,8 +7,10 @@ test "v3 wasm export produces local cookieless device_id and public agent classi
     let n = identify_v3(request, mut out)
     assert n > 0
     let text = std.text.from_utf8(out.slice(0, n.to_u64()))?
-    assert text.contains("bp_edge_")
-    assert text.contains("bp_evt_")
+    let report: bloodprint.IdentifyReport = std.json.decode(text)?
+    assert report.device.device_id.starts_with("dev_")
+    assert report.device.persistence == "edge_only"
+    assert report.event_id.starts_with("evt_")
     assert text.contains("Claude Code")
     assert text.contains("verified")
     let small = Vec.filled<u8>(n.to_u64() - 1, 42)

@@ -1,6 +1,7 @@
 """Exercise the native stdin boundaries for v3 (identify + bench)."""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -27,7 +28,9 @@ def test_v3_identify_and_bench():
     report = run_cmd("identify", example("identify-agent"))
     assert report["version"] == 3
     assert report["engine"] == "bloodprint-oss-v3"
-    assert report["event_id"].startswith("bp_evt_")
+    assert re.fullmatch(r"evt_[0-9a-hjkmnp-tv-z]{24}", report["event_id"])
+    assert re.fullmatch(r"dev_[0-9a-hjkmnp-tv-z]{24}", report["device"]["device_id"])
+    assert report["device"]["persistence"] == "edge_only"
     assert report["actor"]["kind"] == "ai_agent"
     assert report["actor"]["name"] == "ChatGPT Agent"
     assert report["actor"]["verification"] == "verified"
